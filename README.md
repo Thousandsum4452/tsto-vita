@@ -1,0 +1,149 @@
+![TSTO Vita: your own copy of the game, offline on a PS Vita](docs/pictures/banner.png)
+
+# TSTO Vita
+
+TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked PS Vita. It works fully offline: no account, no internet and no PC. The app is free and contains nothing of the game. You bring your own files.
+
+**[Download the latest build](https://github.com/Thousandsum4452/tsto-vita/releases/latest)** or **[visit the website](https://thousandsum4452.github.io/tsto-vita/)**, which has the same guide with bigger letters.
+
+> [!WARNING]
+> **This is a very early version.** Big towns usually crash the game.
+> **Make a backup of your towns before you install any new build.** [Here is how.](#make-a-backup-first)
+> More updates are coming soon.
+
+## What you need
+
+1. A PS Vita or PS TV that can run homebrew. If yours can't yet, follow [vita.hacks.guide](https://vita.hacks.guide/).
+2. [VitaShell](https://github.com/TheOfficialFloW/VitaShell/releases), to install the app and copy files.
+3. [kubridge](https://github.com/bythos14/kubridge/releases) 0.3 or newer. Put `kubridge.skprx` in `ur0:tai/`, add the line `ur0:tai/kubridge.skprx` under `*KERNEL` in `ur0:tai/config.txt`, then restart the Vita.
+4. `libshacccg.suprx` in `ur0:data/`. The app [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) puts it there for you.
+5. **Your own APK** of the game: version **4.69.5** with 32-bit ARM code (`armeabi-v7a`).
+6. **Your own content files** of the game: `DLCIndex.zip`, the index for version 4.69 and the packages (1048 of them, about 773 MB).
+7. About 1.1 GB of free space on the memory card, next to your content files.
+
+This project doesn't contain the APK or the content files, doesn't link to them and can't send them to you.
+
+## Install
+
+1. Copy the `.vpk` to your Vita and install it with VitaShell.
+2. Make the folder `ux0:data/tsto-vita/`.
+3. Copy your APK into it and name it `game.apk`.
+4. Make the folder `ux0:data/tsto-vita/dlc/` and copy your content files into it.
+5. Start **TSTO Vita**. The first start sets everything up and takes a few minutes. After that it is faster.
+
+This is what the folder looks like:
+
+```
+ux0:data/tsto-vita/
+    game.apk
+    dlc/
+        DLCIndex.zip
+        DLCIndex-v4_69_....zip
+        package folders/
+```
+
+The two index files have to be in `dlc` itself. The packages are `.zip` files too, and can be in any folder inside it, because the app finds them by name.
+
+If files are missing, the app says so and writes their names in `ux0:data/tsto-vita/missing-content.txt`.
+
+![The loading screen: a blue player with a bar and the time that is left](docs/pictures/now-opening.png)
+
+## Make a backup first
+
+Do this before every new build:
+
+1. Close the game with **START > Save and close**.
+2. In VitaShell, open `ux0:data/tsto-vita/` and copy the folder `towns`.
+3. Paste it somewhere else, for example in `ux0:data/tsto-backup/`, or on your PC.
+
+Now install the new `.vpk` over the old one. Your towns and files stay where they are. If a town is damaged later, copy its folder back from the backup.
+
+## Buttons and controls
+
+You can use the touch screen like on a phone, or play with buttons. A line at the bottom of the screen always says what the buttons do.
+
+| Button | In the town | While you move a building |
+| --- | --- | --- |
+| Left stick | Moves the map | Moves the map |
+| L and R | Zoom out and in | Zoom out and in |
+| D-pad up | Goes to the next thing to collect, cross takes it. Hold it to collect everything on the screen | Moves it one square |
+| D-pad left | Friends | Moves it one square |
+| D-pad right | Daily tasks | Moves it one square |
+| D-pad down | Tasks | Moves it one square |
+| Cross | Tap, OK, next | Puts it down |
+| Circle | Back, closes a window | Leaves it where it was |
+| Square | Starts moving buildings | Turns it |
+| Triangle | Opens the store | Puts it in the inventory |
+| SELECT | Picks one of the other buttons on the screen | |
+| Right stick | Moves a pointer, for anything else | |
+| START | Opens the menu | |
+| START + SELECT, one second | Saves and closes | |
+
+After you press square, the D-pad goes from building to building and cross picks one up.
+
+You can change every button in **START > Controls**. Does your stick drift? Go to its row there and press square to switch it off.
+
+![The Controls menu](docs/pictures/controls.png)
+
+### The START menu
+
+- **Event**: follow the calendar, choose an event yourself, or none. The game wants a town of level 15 for events.
+- **Get donuts**: 1000 free donuts each time.
+- **Screen buttons**: play with the D-pad, or with touch.
+- **Picture** and **The game's buttons**: sharper or lighter, and how big the buttons are.
+- **Menu look**: four styles for the menus.
+
+![The four menu styles](docs/pictures/four-looks.png)
+
+## What's new
+
+**0.3.3** (23 December 2026)
+- Big towns no longer run out of memory at their first save on the test setup. They can still crash on a real Vita.
+- The D-pad collects and opens friends, daily tasks and tasks.
+- When you move buildings, the D-pad goes from building to building.
+- You can change the options before you open a town.
+
+All builds are in the [changelog](CHANGELOG.md).
+
+## Questions and fixes
+
+The most asked ones. There are more on the [website](https://thousandsum4452.github.io/tsto-vita/#questions).
+
+- **The app doesn't start.** Check that kubridge is in `ur0:tai/config.txt`, restart the Vita and try again. Also check that `libshacccg.suprx` is in `ur0:data/`.
+- **It says content is missing.** Open `ux0:data/tsto-vita/missing-content.txt`. Copy the files it names into the `dlc` folder and start again.
+- **Is it frozen?** While the bottom line counts seconds ("Working... 40 s"), it is still busy. Give it time.
+- **My big town crashes.** This is a known problem and a fix is being worked on. Keep your backup and send the log.
+- **Where do I get the game's files?** From your own copy of the game. Please don't ask for them here, and don't post them.
+
+### Report a bug
+
+[Open an issue](https://github.com/Thousandsum4452/tsto-vita/issues/new/choose) and add `log.txt` and, if it is there, `log-previous.txt`. Both are in `ux0:data/tsto-vita/`. Never attach the APK or other files of the game.
+
+## Remove it
+
+Copy your `towns` folder first if you want to keep your towns. Then delete the app's bubble and the folder `ux0:data/tsto-vita`.
+
+## Support the project
+
+Even though this project relies heavily on AI and is totally free, your donations would help me a lot, since I make this while I'm in school and trying to pay rent in a foreign country. Thanks for your support!
+
+**[Support me on Patreon](https://www.patreon.com/thousandsum4452)**
+
+A donation is a thank-you for my time. Everyone gets the same downloads, with or without one.
+
+## Credits
+
+- **Thousandsum4452** makes TSTO Vita, together with **Seppa**, who works on the port.
+- **[Untapped](https://github.com/akajimmy/tsto-untapped)** by **akajimmy** is the project this build is based on. It runs the same game on a PC, and its code and notes showed how the game starts and what it needs. It continues [tstorecomp](https://github.com/sp00nznet/tstorecomp) by **sp00nznet**. Thank you both.
+- **[vitaGL](https://github.com/Rinnegatamante/vitaGL)** and vitaShaRK by **Rinnegatamante** draw the picture.
+- kubridge and SceShaccCgExt by bythos14, openal-soft with isage's Vita changes, libdeflate by Eric Biggers, taiHEN by yifanlu, math-neon, zlib and [VitaSDK](https://vitasdk.org/).
+- The letters are Fredoka and Atkinson Hyperlegible Next.
+- Much of the code was written with AI and tested by people on real consoles.
+
+The people behind these projects didn't make or check TSTO Vita. Please don't take problems with it to them.
+
+## Licence
+
+Our own code is under the [MIT licence](LICENSE). The libraries keep their own licences, and the finished app as a whole falls under the GPL 3: see [THIRD-PARTY.md](THIRD-PARTY.md). How to build it is in [dev/BUILDING.md](dev/BUILDING.md).
+
+**This is an unofficial, free fan project.** *The Simpsons: Tapped Out* and The Simpsons belong to Electronic Arts and Disney. They didn't make, approve or support this project. PS Vita is a trademark of Sony Interactive Entertainment. No code, pictures, sounds or other files of the game are in this project.

@@ -1,0 +1,8 @@
+build/
+*.vpk
+*.elf
+*.velf
+# game data never goes into the repository
+*.apk
+*.so
+init-meta.txt

@@ -1,0 +1,10 @@
+name: An idea
+description: Something you would like to see in TSTO Vita
+labels: [idea]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like, and when would you use it?
+    validations:
+      required: true
