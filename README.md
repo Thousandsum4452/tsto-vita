@@ -17,7 +17,7 @@ TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked P
 2. [VitaShell](https://github.com/TheOfficialFloW/VitaShell/releases), to install the app and copy files.
 3. [kubridge](https://github.com/bythos14/kubridge/releases) 0.3 or newer. Put `kubridge.skprx` in `ur0:tai/`, add the line `ur0:tai/kubridge.skprx` under `*KERNEL` in `ur0:tai/config.txt`, then restart the Vita.
 4. `libshacccg.suprx` in `ur0:data/`. The app [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) puts it there for you.
-5. **Your own APK** of the game: version **4.69.5** with 32-bit ARM code (`armeabi-v7a`).
+5. **Your own APK of the game, version 4.69.5.** The app is made for exactly this version. It has to be the Android one with 32-bit ARM code (`armeabi-v7a`).
 6. **Your own content files** of the game: `DLCIndex.zip`, the index for version 4.69 and the packages (1048 of them, about 773 MB).
 7. About 1.1 GB of free space on the memory card, next to your content files.
 
@@ -26,8 +26,8 @@ This project doesn't contain the APK or the content files, doesn't link to them 
 ## Install
 
 1. Copy the `.vpk` to your Vita and install it with VitaShell.
-2. Make the folder `ux0:data/tsto-vita/`.
-3. Copy your APK into it and name it `game.apk`.
+2. Make the folder `ux0:data/tsto-vita/` yourself, or start **TSTO Vita** once and it makes the folder for you. It then says "Game files needed". That is normal: press cross to close it.
+3. Copy your APK of version **4.69.5** into that folder and **rename it to `game.apk`**. If your PC hides the `.apk` at the end of file names, name it just `game`.
 4. Make the folder `ux0:data/tsto-vita/dlc/` and copy your content files into it.
 5. Start **TSTO Vita**. The first start sets everything up and takes a few minutes. After that it is faster.
 
@@ -35,7 +35,7 @@ This is what the folder looks like:
 
 ```
 ux0:data/tsto-vita/
-    game.apk
+    game.apk        (your APK, 4.69.5)
     dlc/
         DLCIndex.zip
         DLCIndex-v4_69_....zip
@@ -129,7 +129,7 @@ Copy your `towns` folder first if you want to keep your towns. Then delete the a
 
 Even though this project relies heavily on AI and is totally free, your donations would help me a lot, since I make this while I'm in school and trying to pay rent in a foreign country. Thanks for your support!
 
-**[Support me on Patreon](https://www.patreon.com/thousandsum4452)**
+<!-- DONATION LINKS: filled in when the accounts exist -->
 
 A donation is a thank-you for my time. Everyone gets the same downloads, with or without one.
 
