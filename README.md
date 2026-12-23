@@ -1,4 +1,4 @@
-![TSTO Vita: your own copy of the game, offline on a PS Vita](docs/pictures/banner.png)
+![TSTO Vita: Simpsons Tapped Out offline for Vita](docs/pictures/banner.png)
 
 # TSTO Vita
 
@@ -7,7 +7,7 @@ TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked P
 **[Download the latest build](https://github.com/Thousandsum4452/tsto-vita/releases/latest)** or **[visit the website](https://thousandsum4452.github.io/tsto-vita/)**, which has the same guide with bigger letters.
 
 > [!WARNING]
-> **This is a very early version.** Big towns usually crash the game.
+> **This is a very early version.** Very big towns are slow, and can still crash the game.
 > **Make a backup of your towns before you install any new build.** [Here is how.](#make-a-backup-first)
 > More updates are coming soon.
 
@@ -81,7 +81,7 @@ You can use the touch screen like on a phone, or play with buttons. A line at th
 
 After you press square, the D-pad goes from building to building and cross picks one up.
 
-You can change every button in **START > Controls**. Does your stick drift? Go to its row there and press square to switch it off.
+You can change every button in **START > Controls**. The first row there, **Sticks**, sets how fast each stick is and swaps the two. Does your stick drift? Give it more drift guard there, or press square on its row to switch it off.
 
 ![The Controls menu](docs/pictures/controls.png)
 
@@ -97,11 +97,13 @@ You can change every button in **START > Controls**. Does your stick drift? Go t
 
 ## What's new
 
-**0.3.3** (23 December 2026)
-- Big towns no longer run out of memory at their first save on the test setup. They can still crash on a real Vita.
-- The D-pad collects and opens friends, daily tasks and tasks.
-- When you move buildings, the D-pad goes from building to building.
-- You can change the options before you open a town.
+**0.3.6** (23 December 2026)
+- Big towns no longer get slower and slower at places with many different buildings.
+- What you did last in a very big town is saved when you close it.
+- Since 0.3.4: a sticks menu with speed, drift guard and swap, and the biggest towns run faster and show their buildings right.
+- Since 0.3.5: you bring your own content files, and the app says which ones are missing.
+
+This build has been tested on a PC setup, and not yet for long on a real Vita.
 
 All builds are in the [changelog](CHANGELOG.md).
 
@@ -112,7 +114,7 @@ The most asked ones. There are more on the [website](https://thousandsum4452.git
 - **The app doesn't start.** Check that kubridge is in `ur0:tai/config.txt`, restart the Vita and try again. Also check that `libshacccg.suprx` is in `ur0:data/`.
 - **It says content is missing.** Open `ux0:data/tsto-vita/missing-content.txt`. Copy the files it names into the `dlc` folder and start again.
 - **Is it frozen?** While the bottom line counts seconds ("Working... 40 s"), it is still busy. Give it time.
-- **My big town crashes.** This is a known problem and a fix is being worked on. Keep your backup and send the log.
+- **My big town is slow or crashes.** Towns with thousands of buildings are the hardest for the Vita, and they are still being worked on. Keep your backup and send the log.
 - **Where do I get the game's files?** From your own copy of the game. Please don't ask for them here, and don't post them.
 
 ### Report a bug

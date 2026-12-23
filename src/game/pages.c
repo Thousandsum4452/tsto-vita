@@ -1,0 +1,99 @@
+// Who gets a place in the pages with the town's pictures.
+//
+// The town's pictures lie in pages of 2048x2048 (8 MB), one page for each of seven sizes; most buildings are 256x256, 64 to a page. In every frame each
+// building that is awake asks for a place for its picture. The nearest to the middle go first, and when all places are taken the others are not
+// drawn: a building that isn't there. (EA's servers let phones with much memory have more pages.)
+//
+// Awake are all in a circle seven times as big as the screen. In a late town those are 150 different pictures: more than half got no place, among
+// them some that should be seen, while others outside the picture had one. While somebody moved over the map each of them was read from the card as
+// well. So here
+// - those outside the picture come after those in it,
+// - and don't ask at all while places are scarce;
+// - when those in the picture alone are too many, their size gets one more page, if the graphics have so much to spare.
+#include "pages.h"
+#include "faraway.h"
+#include "pace.h"
+#include "../android/spare.h"
+#include "../core/log.h"
+#include "../platform/platform.h"
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+
+enum { SIZES = 12, PAGE_MB = 8, SPARE_MB = 14, MOST_PAGES = 3, PATIENCE_MS = 1500, TURNS_OUTSIDE = 4 };                  // SPARE_MB: has to be left when a page more was made
+typedef struct { uint8_t a[32]; int wanted; uint8_t b[1600]; int places; uint8_t c[12]; int pages, most; uint8_t d[8]; int w, h, wide, tall; } Pages;     // one size
+_Static_assert(offsetof(Pages, wanted) == 32 && offsetof(Pages, places) == 1636 && offsetof(Pages, pages) == 1652 && offsetof(Pages, most) == 1656 &&
+               offsetof(Pages, wide) == 1676, "the game's layout");
+static struct { const Pages *of; int wanted; uint64_t since; } g_size[SIZES];
+static int g_scarce = -1;                        // this size has too few places, or -1
+static uint32_t g_outside[32];                   // which pictures were asked for outside the picture lately: a bit for each, by its name
+static unsigned g_frames;
+
+static void (*g_ask)(void *pages, const void *name, uint32_t distance, int size, uint32_t a, uint32_t b, uint32_t c);            // (distance: a float in an integer's register)
+static void (*g_share_out)(Pages *p);
+
+static void ask(void *pages, const void *name, uint32_t distance, int size, uint32_t a, uint32_t b, uint32_t c) {
+    if (faraway_turns_outside()) {
+        const uint32_t *n = name, k = (n[0] * 31 + n[1] * 17 + n[2]) * 2654435761u >> 22;
+        g_outside[k / 32] |= 1u << k % 32;
+        if (g_scarce >= 0) return;
+        float d;
+        memcpy(&d, &distance, sizeof d);
+        d += 1e6f;
+        memcpy(&distance, &d, sizeof distance);
+    }
+    g_ask(pages, name, distance, size, a, b, c);
+}
+
+static void share_out(Pages *p) {                // once a frame for each size: who asked gets a place, as far as there are any
+    if (pace_only_draws()) return;
+    int i = 0;
+    while (i < SIZES - 1 && g_size[i].of && g_size[i].of != p) i++;
+    g_size[i].of = p;
+    g_size[i].wanted = p->wanted;
+    const int room = p->places * p->most;
+    if (p->wanted <= room) g_size[i].since = 0;
+    else if (!g_size[i].since) g_size[i].since = plat_ms();
+    else if (g_scarce >= 0 && p->most > 0 && p->most < MOST_PAGES && plat_ms() - g_size[i].since > PATIENCE_MS && spare_left() >= (size_t)(SPARE_MB + PAGE_MB) << 20) {
+        p->most++;
+        g_size[i].since = 0;
+        LOGI("pages", "%d pictures of %dx%d are to be seen, %d have room: a page more for them (%u MB were free)", p->wanted, p->wide, p->tall, room, (unsigned)(spare_left() >> 20));
+    }
+    if (g_scarce < 0 && p->most > 0 && p->wanted > room - p->places / 16) {
+        g_scarce = i;
+        g_frames = 0;
+        memset(g_outside, 0, sizeof g_outside);
+    } else if (g_scarce == i && ++g_frames % (2 * TURNS_OUTSIDE) == 0) {     // would there be room for those outside as well by now?
+        int outside = 0;
+        for (int k = 0; k < 32; k++) { outside += __builtin_popcount(g_outside[k]); g_outside[k] = 0; }
+        if (p->wanted + outside < room * 7 / 8) g_scarce = -1;
+    }
+    g_share_out(p);
+}
+
+void pages_tell(char *text, size_t n) {
+    size_t at = 0;
+    if (n) *text = 0;
+    for (int i = 0; i < SIZES && g_size[i].of; i++) {
+        const Pages *p = g_size[i].of;
+        if (g_size[i].wanted * 2 < p->places * p->most || at + 1 >= n) continue;
+        const int k = snprintf(text + at, n - at, "%s%d of %dx%d for %d places", at ? ", " : "", g_size[i].wanted, p->wide, p->tall, p->places * p->most);
+        at += k > 0 ? (size_t)k : 0;
+    }
+}
+
+#define ASK 0x134c07cu
+#define SHARE_OUT 0x1350e50u
+void pages_apply(const SoModule *m) {
+    static const struct { uint32_t at, code[4]; } known[] = {
+        { ASK, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b02u } }, { SHARE_OUT, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd03cu, 0xe59f52c0u } } };
+    if (!m) return;
+    for (size_t i = 0; i < sizeof known / sizeof *known; i++)
+        if (memcmp((const void *)(m->base + known[i].at), known[i].code, sizeof known[i].code)) {
+            LOGW("patch", "pictures get their places as the game does it: the library is not the one it was written for (%#x)", (unsigned)known[i].at);
+            return;
+        }
+    g_ask = (void (*)(void *, const void *, uint32_t, int, uint32_t, uint32_t, uint32_t))so_hook_keep(m->base + ASK, (void *)ask);
+    g_share_out = (void (*)(Pages *))so_hook_keep(m->base + SHARE_OUT, (void *)share_out);
+    LOGI("patch", "what is in the picture gets its place first");
+}

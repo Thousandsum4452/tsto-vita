@@ -1,0 +1,159 @@
+// The game played by remote control: whoever writes FILE (bench/control.sh) gives it lines with
+//   tap X Y                          a finger, on the screen the game thinks of (BENCH_SIZE)
+//   drag X Y X2 Y2
+//   finger 0|1|2 ID X Y              down, move, up: for several fingers, or one that stays
+//   back                             Android's Back button
+//   hold MS up cross lx=0.5 ...      the Vita's buttons and sticks (src/game/pad.h: PadButton; lx ly rx ry)
+//   spots                            what can be tapped now, and what the game's windows and camera are at, to the log
+//   asleep SECONDS                   as if the console had been in standby for so long
+//   low                              tells the game that memory is short, as Android does
+//   start                            with MENU=1: opens the START menu; "hold" and "touch" are for it until it closes
+//   touch X Y                        with MENU=1: a finger on a menu of the app, on the 960x544 screen
+//   donuts N                         as the START menu gives them
+//   wait MS | say TEXT | quit
+//   shot PICTURE.ppm                 with GPU=1
+//   holds                            with GUARD=1: who holds the memory, to run.out
+//   part                             with bench/cost: another part begins here
+// It is read and deleted when the lines before are done; then FILE.done says so.
+#include "control.h"
+#include "../src/android/bionic.h"
+#include "../src/core/log.h"
+#include "../src/game/donuts.h"
+#include "../src/game/game.h"
+#include "../src/game/pad.h"
+#include "../src/game/spots.h"
+#include "../src/game/touch.h"
+#include "../src/loader/so_loader.h"
+#include "../src/platform/platform.h"
+#ifdef BENCH_MENU
+#include "../src/platform/vita/menu.h"
+#include "../src/platform/vita/watch.h"
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+void gpu_want_picture(const char *path);
+void guard_holds(void) __attribute__((weak));
+extern int64_t bench_later_us;
+
+uintptr_t scorpio_base(void) {
+    for (const SoModule *m = so_modules(); m; m = m->next) if (strstr(m->name, "scorpio")) return m->base;
+    return 0;
+}
+
+static void print_spots(void) {
+    static Spot s[300];
+    const int n = spots_find(s, 300);
+    for (int i = 0; i < n; i++)
+        LOGI("spot", "%d: list %d%s, %d,%d %dx%d %s (%s %x)", i, s[i].in_list, s[i].list ? " LIST" : "", s[i].x, s[i].y,
+             s[i].w, s[i].h, spots_name(&s[i]), (*(const char ****)s[i].part)[-1][1], *(const uint32_t *)((const char *)s[i].part + 132));
+    const uintptr_t b = scorpio_base();
+    const char *menu = *(char **)(b + 0x1a459f0u), *lock = *(char **)(b + 0x1a4572cu), *view = *(char **)(b + 0x1a45728u), *camera = view ? *(char **)(view + 112) : NULL;
+    LOGI("spot", "%d in all; menu %d, camera free %d, on %d, zoom %.3f", n, menu ? *(const int *)(menu + 8) : -99,
+         lock ? ((int (*)(const char *, int, int))(b + 0xba9b1cu))(lock, 0, 0) : -99, camera ? camera[192] : -99, camera ? *(const float *)(camera + 128) : 0);
+    const char *mover = *(char **)(b + 0x1a53ce4u);
+    if (mover) LOGI("spot", "held: %p, new: %p", *(void **)(mover + 44), *(void **)(mover + 52));
+    const PadView v = pad_view();
+    LOGI("spot", "view %d: %d %d %d %d; %d tips: %s, %s, %s", v.what, v.x, v.y, v.w, v.h, v.tip_count, v.tip_count > 0 ? v.tips[0].text : "",
+         v.tip_count > 1 ? v.tips[1].text : "", v.tip_count > 2 ? v.tips[2].text : "");
+}
+
+// "tree": every part of the game's windows, with its own shift and where it is
+static void print_tree(const char *container, int depth) {
+    const uintptr_t b = scorpio_base();
+    char *const *const *parts = container ? *(char *const *const *const *)(container + 176) : NULL;
+    if (!parts || depth > 12) return;
+    for (char *const *at = parts[0]; at != parts[1]; at++) {
+        const char *p = *at;
+        if (!p) continue;
+        const Spot named = { .name = *(const uint32_t *)(p + 116) };
+        const uint32_t kind = *(const uint32_t *)(p + 132);
+        float m[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+        ((void (*)(const char *, float *))(b + 0x1303f38u))(p, m);
+        LOGI("tree", "%*s%s kind %x%s%s%s shift %.0f,%.0f at %.0f,%.0f (%s)", depth * 2, "", spots_name(&named), kind, p[161] ? "" : " invisible", p[162] ? " hidden" : "",
+             p[165] ? "" : " asleep", *(const float *)(p + 16), *(const float *)(p + 32), m[3], m[7], (*(const char ****)p)[-1][1]);
+        if (kind & 2) print_tree(p, depth + 1);
+    }
+}
+
+static PadState g_pad;
+static bool g_part;
+static const char *g_path;
+static struct { uint64_t until; int x, y; } g_touch;
+static void read_pad(char *words) {
+    static const char *const names[PAD_BUTTONS] = { "up", "right", "down", "left", "cross", "circle", "square", "triangle", "l", "r", "select", "start" };
+    g_pad = (PadState){ 0 };
+    for (char *w = strtok(words, " \n"); w; w = strtok(NULL, " \n")) {
+        for (int b = 0; b < PAD_BUTTONS; b++) if (!strcmp(w, names[b])) g_pad.held |= 1u << b;
+        sscanf(w, "lx=%f", &g_pad.left_x);
+        sscanf(w, "ly=%f", &g_pad.left_y);
+        sscanf(w, "rx=%f", &g_pad.right_x);
+        sscanf(w, "ry=%f", &g_pad.right_y);
+    }
+}
+
+static bool next_line(const char *path) {
+    static FILE *in;
+    static uint64_t until;
+    static int step, x, y, x2, y2;               // a touch that goes on: 1 to 12 frames
+    uint64_t now = plat_ms();
+    if (step) {
+        int k = step++;
+        if (k < 12) { if (x2 != x || y2 != y) game_touch(1, 0, x + (x2 - x) * k / 11, y + (y2 - y) * k / 11); return true; }
+        game_touch(2, 0, x2, y2);
+        step = 0;
+        return true;
+    }
+    if (now < until) return true;
+    g_pad = (PadState){ 0 };
+    char line[300], word[200];
+    if (!in) {
+        if (!(in = fopen(path, "r"))) { plat_sleep_ms(8); return true; }
+        remove(path);
+    }
+    if (!fgets(line, sizeof line, in)) {
+        fclose(in);
+        in = NULL;
+        snprintf(line, sizeof line, "%s.done", path);
+        FILE *f = fopen(line, "w");
+        if (f) fclose(f);
+        return true;
+    }
+    int ms, at;
+    if (!strncmp(line, "quit", 4)) return false;
+    if (sscanf(line, "hold %d %n", &ms, &at) == 1) { read_pad(line + at); until = now + (uint64_t)ms; return true; }
+    if (sscanf(line, "wait %d", &ms) == 1) until = now + (uint64_t)ms;
+    else if (sscanf(line, "drag %d %d %d %d", &x, &y, &x2, &y2) == 4) { game_touch(0, 0, x, y); step = 1; }
+    else if (sscanf(line, "tap %d %d", &x, &y) == 2) { x2 = x; y2 = y; LOGI("bench", "tap %d %d", x, y); game_touch(0, 0, x, y); step = 8; }
+    else if (sscanf(line, "finger %d %d %d %d", &ms, &x2, &x, &y) == 4) { game_touch(ms, x2, x, y); until = now + 30; }
+    else if (!strncmp(line, "back", 4)) game_back();
+    else if (sscanf(line, "donuts %d", &ms) == 1) donuts_give(ms);
+    else if (!strncmp(line, "low", 3)) game_memory_is_low();
+    else if (sscanf(line, "asleep %d", &ms) == 1) bench_later_us += (int64_t)ms * 1000000;
+    else if (!strncmp(line, "spots", 5)) print_spots();
+    else if (!strncmp(line, "part", 4)) g_part = true;
+    else if (!strncmp(line, "tree", 4)) { const char *w = *(char **)(scorpio_base() + 0x1a459f4u); if (w) print_tree(*(char **)(w + 688), 0); }
+    else if (sscanf(line, "touch %d %d", &x, &y) == 2) { g_touch.until = now + 150; g_touch.x = x; g_touch.y = y; until = now + 200; }
+#ifdef BENCH_MENU
+    else if (!strncmp(line, "start", 5)) { watch_pause(true); LOGI("bench", "the START menu says %d", (int)menu_pause()); watch_pause(false); }
+#endif
+#ifdef REAL_GL
+    else if (sscanf(line, "shot %199s", word) == 1) { gpu_want_picture(word); until = now + 2500; }
+    else if (!strncmp(line, "holds", 5) && guard_holds) guard_holds();
+#endif
+    else if (sscanf(line, "say %199[^\n]", word) == 1) LOGI("bench", "%s", word);
+    return true;
+}
+
+bool control_part(void) { const bool now = g_part; g_part = false; return now; }
+void control_menu(void) { if (!g_path) g_path = getenv("BENCH_CONTROL"); if (g_path) next_line(g_path); }
+PadState control_pad(void) { return g_pad; }
+bool control_touch(int *x, int *y) { *x = g_touch.x; *y = g_touch.y; return plat_ms() < g_touch.until; }
+
+bool control(const char *path) {
+    const bool go_on = next_line(g_path = path);
+    bionic_notice_sleep();
+    pad_frame(&g_pad);
+    touch_deliver();
+    return go_on;
+}

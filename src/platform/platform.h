@@ -1,0 +1,60 @@
+#pragma once
+// What the loader needs from the system under it. Two implementations:
+//   src/platform/vita   the PS Vita (code memory through the kubridge plugin, vitaGL, ...)
+//   src/platform/bench  32-bit ARM Linux run under qemu-arm on a PC: the same loader, shims and
+//                       game code, without a screen, so start-up can be tested before the Vita.
+// Everything else in src/ is shared and must not include Vita or Linux headers directly.
+#include <stddef.h>
+#include <stdint.h>
+#include <stdbool.h>
+
+// ---- memory for the game's libraries ----------------------------------------------------------
+// A library is mapped at a fixed address: its code range read+execute, its data ranges read+write.
+// plat_code_write() can still write into a code range (loading, hooks); plat_flush_code() then
+// makes the new instructions visible to the CPU. Ranges are page aligned (4 KB).
+bool plat_map_code(uintptr_t addr, size_t size);
+bool plat_map_data(uintptr_t addr, size_t size);
+void plat_code_write(void *dst, const void *src, size_t n);
+void plat_flush_code(void *addr, size_t n);
+uintptr_t plat_image_area(void);          // first address for libraries (they follow each other)
+
+// ---- memory when all else is used up (android/heap.c) ----------------------------------------------
+// Straight from the system, for big blocks only. NULL: it has none, or needs the rest itself
+void *plat_more_memory(size_t n);
+size_t plat_memory_size(const void *p);   // 0: p isn't from there
+bool plat_give_memory(void *p);           // false: the same
+
+// ---- folders and time ---------------------------------------------------------------------------
+const char *plat_data_dir(void);          // our folder: "ux0:data/tsto-vita" or the bench's folder
+uint64_t plat_ms(void);                   // monotonic milliseconds
+uint64_t plat_us(void);                   // monotonic microseconds
+int64_t plat_realtime_us(void);           // wall clock, microseconds since 1970 (UTC)
+int32_t plat_utc_offset_s(void);          // the console's time zone (+ daylight saving), seconds east of UTC
+void plat_sleep_ms(unsigned ms);
+bool plat_is_bench(void);
+
+// ---- plain files --------------------------------------------------------------------------------------
+// Straight to the system. On a Vita with a big memory card every look-up of a path costs 5 to 10 ms (the 0.2.2
+// and 0.2.3 logs), and the C library's open() does two of them; these do one.
+int plat_open(const char *path, bool write);             // a handle, or -1; write: an empty file is made
+int plat_read(int h, void *buf, size_t n);               // bytes read; 0 at the end, -1 on an error
+int plat_read_at(int h, void *buf, size_t n, int64_t offset);    // the same from a place of its own; the position stays
+int plat_write(int h, const void *buf, size_t n);
+bool plat_seek(int h, int64_t offset);                   // from the start
+int64_t plat_size(int h);                                // the file's size; the position goes back to the start
+void plat_close(int h);
+// What a struct dirent from readdir() is, without another look-up: 1 a folder, 2 a file, 0 it doesn't say
+int plat_dirent_type(const void *dirent);
+
+// ---- system ----------------------------------------------------------------------------------------
+uint32_t plat_thread_id(void);
+void plat_random(void *buf, size_t n);    // unpredictable bytes
+bool plat_disk_space(const char *host_path, uint64_t *total, uint64_t *avail);
+void plat_exit(int code) __attribute__((noreturn));
+
+// ---- crashes ---------------------------------------------------------------------------------------
+// On a crash: the fault address, registers and the game functions on the stack go to the log
+// (crash_report() in src/core/crash.c), then the app ends.
+void plat_install_crash_handler(void);
+bool plat_readable(uintptr_t a);          // is there memory at a? (for crash reports)
+uintptr_t plat_stack_end(uintptr_t sp);   // the top of the stack holding sp (0: unknown)

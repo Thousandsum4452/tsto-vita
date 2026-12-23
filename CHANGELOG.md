@@ -4,9 +4,23 @@
 
 ## Coming next
 
-- You bring your own content files. The app tells you which ones are missing and where to put them.
-- Work on big towns that crash.
+- More speed in very big towns.
 - A way to skip time.
+
+## 0.3.6 (23 December 2026)
+
+- Big towns no longer get slower and slower at places with many different buildings, for example after a quest that moves the map.
+- What you did last in a very big town is saved when you close it.
+
+## 0.3.5 (23 December 2026)
+
+- You bring your own content files. The app tells you which ones are missing and where to put them.
+
+## 0.3.4 (23 December 2026)
+
+- The biggest towns no longer crash the whole console when memory runs out, and they run faster.
+- Buildings in big towns and on the friends' map look right again.
+- A menu for the sticks: how fast they are, a guard against drift, and swapping the two. START > Controls > Sticks.
 
 ## 0.3.3 (23 December 2026)
 

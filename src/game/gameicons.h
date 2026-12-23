@@ -1,0 +1,8 @@
+#pragma once
+// Small pictures out of the user's own copy of the game, for what we draw among its buttons (gameicons.c).
+#include <stdbool.h>
+#include <stdint.h>
+
+typedef struct { uint32_t *pixels; int w, h; } GameIcon;                     // premultiplied, A8B8G8R8 as in ui/draw.h; pixels NULL: there is none
+void gameicons_prepare(void);                    // before the game starts: reads its sheet of icons, and keeps the few that are used
+GameIcon gameicon_money(void);
