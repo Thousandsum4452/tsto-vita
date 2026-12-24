@@ -1,0 +1,47 @@
+# The publish button. It only runs when somebody who may change this project presses it:
+# Actions > "Publish the newest build" > Run workflow.
+#
+# The branch "builds" holds the newest build and what goes with it:
+#   tag, title      the version and the name of the release
+#   notes.md        its text
+#   files/          the download itself
+#   SHA256SUMS      to be sure that the files are whole
+# The button makes a release of that, for the source as it is on the main branch.
+name: Publish the newest build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write        # to make the release, nothing else
+
+concurrency: publish
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Get the newest build
+        run: git clone --quiet --depth 1 --branch builds "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" build
+
+      - name: Check that it is whole
+        working-directory: build
+        run: |
+          sha256sum --check --strict SHA256SUMS
+          grep -Eqx 'v[0-9]+(\.[0-9]+)+(-[a-z0-9.]+)?' tag
+
+      - name: Publish it
+        working-directory: build
+        run: |
+          tag=$(cat tag)
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "::notice::$tag is online already. Nothing was changed."
+            exit 0
+          fi
+          gh release create "$tag" files/* --target "$GITHUB_SHA" --title "$(cat title)" --notes-file notes.md --latest
+          echo "### $(cat title) is online" >> "$GITHUB_STEP_SUMMARY"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
