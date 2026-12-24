@@ -19,12 +19,42 @@ TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked P
 2. [VitaShell](https://github.com/TheOfficialFloW/VitaShell/releases), to install the app and copy files.
 3. [kubridge](https://github.com/bythos14/kubridge/releases) 0.3 or newer. Put `kubridge.skprx` in `ur0:tai/`, add the line `ur0:tai/kubridge.skprx` under `*KERNEL` in `ur0:tai/config.txt`, then restart the Vita. New to this? [Step by step](#installing-kubridge-step-by-step).
 4. `libshacccg.suprx` in `ur0:data/`. The app [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) puts it there for you.
-5. **Your own APK of the game, version 4.69.5.** The app is made for exactly this version. It has to be the Android one with 32-bit ARM code (`armeabi-v7a`).
+5. **Your own APK of the game: version 4.69.5, about 81 MB, with the folder `lib/armeabi-v7a` in it.** No other version works. [Check yours first](#is-my-apk-the-right-one), it takes a minute.
 6. **The content files of the game**: two index files and 1048 packages, about 773 MB. There are [two ways to get them](#get-the-content-files): on the Vita, or on a PC.
 7. A PC and a USB cable, to copy the files to your Vita. It also works [over Wi-Fi](#without-a-cable).
 8. About 1.1 GB of free space on the memory card, next to your content files.
 
 This project doesn't contain the APK or the content files and can't send them to you. The game files used to test TSTO Vita are personal files and can't be shared. Please don't ask for them.
+
+### Is my APK the right one?
+
+| | The right APK |
+| --- | --- |
+| Version | **4.69.5** (Android calls it 695) |
+| Size | **80,918,993 bytes**: Windows shows about 77 MB or 79,000 KB, other programs 81 MB |
+| Inside | a folder `lib/armeabi-v7a` with five files. That is the 32-bit code, the only kind a Vita can run |
+| Edition | worldwide (`com.ea.game.simpsons4_row`) or American (`com.ea.game.simpsons4_na`). Both work: everything TSTO Vita uses is the same in them |
+
+**How to check:** make a copy of the APK, change `.apk` at the end of the copy's name to `.zip` and open it. Go to `lib`. There has to be a folder `armeabi-v7a`. A folder `arm64-v8a` beside it is fine.
+
+**These don't work:**
+
+- An APK with only `arm64-v8a` in `lib`. That one is for newer phones, and is about 55 to 60 MB.
+- Any other version of the game, also 4.70 and later.
+- A bundle (`.xapk`, `.apkm` or `.apks`), or an APK that was changed by somebody.
+
+Does TSTO Vita say **"The APK has no lib/armeabi-v7a/libc++_shared.so"**? Then it is the wrong APK. Your Vita and your content files are fine: only replace `game.apk`.
+
+<details><summary>Exact checksums</summary>
+
+`certutil -hashfile game.apk SHA256` in a Command Prompt shows the one of yours.
+
+| Edition | SHA-256 |
+| --- | --- |
+| Worldwide | `ece4f783161370cb3b9c5a56b4ce9da77bc71a03b1cf3e63a91acf3860f4f579` |
+| American | `28bc70256afa56c440ae15c0367d9222cdd444151b5f4d0ca0b78b34b2d58cc2` |
+
+</details>
 
 ## Install
 
@@ -201,6 +231,7 @@ All builds are in the [changelog](CHANGELOG.md).
 The most asked ones. There are more on the [website](https://thousandsum4452.github.io/tsto-vita/#questions).
 
 - **The app doesn't start.** Check that kubridge is in `ur0:tai/config.txt`, restart the Vita and try again. Also check that `libshacccg.suprx` is in `ur0:data/`.
+- **It says "The APK has no lib/armeabi-v7a/...".** That is the wrong APK. See [Is my APK the right one?](#is-my-apk-the-right-one)
 - **It says content is missing.** Open `ux0:data/tsto-vita/missing-content.txt`. Copy the files it names into the `dlc` folder and start again. Or let TSTO Content do it: choose "Get the missing files".
 - **It says there is no content list.** `DLCIndex.zip` isn't in `dlc` itself. The Python script puts it in a second `dlc` folder inside it: move all files out of that one into the first.
 - **Is it frozen?** While the bottom line counts seconds ("Working... 40 s"), it is still busy. Give it time.
