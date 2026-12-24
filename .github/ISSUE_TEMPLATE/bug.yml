@@ -5,7 +5,8 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing! First make a backup of `ux0:data/tsto-vita/towns`.
+        Thanks for testing! Feedback works much better with logs and screenshots: they show what went wrong.
+        First make a backup of `ux0:data/tsto-vita/towns`.
         **Never attach the APK or other files of the game.**
   - type: input
     id: version
@@ -48,3 +49,8 @@ body:
       description: Drag `log.txt` in here, and `log-previous.txt` if it is there. Both are in `ux0:data/tsto-vita/`.
     validations:
       required: true
+  - type: textarea
+    id: pictures
+    attributes:
+      label: Screenshots
+      description: Drag them in here. On the Vita, hold the PS button and press START. A photo or a short video made with your phone is fine too.

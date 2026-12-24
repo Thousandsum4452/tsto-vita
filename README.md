@@ -11,7 +11,7 @@ TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked P
 > [!WARNING]
 > **This is a very early version.** Very big towns are slower, and can still crash the game.
 > **Make a backup of your towns before you install any new build.** [Here is how.](#make-a-backup-first)
-> More updates are coming soon.
+> More updates are coming soon. Something wrong? Feedback works much better with [the log and a screenshot](#feedback-and-bugs).
 
 ## What you need
 
@@ -151,9 +151,17 @@ The most asked ones. There are more on the [website](https://thousandsum4452.git
 - **Do I lose anything when I close the app?** Not with **START > Save and close**. If you close it from the LiveArea, it goes back to the last save: at most 30 seconds, or 4 minutes in a very big town.
 - **Where do I get the game's files?** From your own copy of the game. The game files used to test TSTO Vita are personal files and can't be shared. Please don't ask for them. Please don't post them either.
 
-### Report a bug
+### Feedback and bugs
 
-[Open an issue](https://github.com/Thousandsum4452/tsto-vita/issues/new/choose) and add `log.txt` and, if it is there, `log-previous.txt`. Both are in `ux0:data/tsto-vita/`. Never attach the APK or other files of the game.
+**Feedback works much better with logs and screenshots.** They show what went wrong. Without them it is mostly guessing.
+
+[Open an issue](https://github.com/Thousandsum4452/tsto-vita/issues/new/choose) and add:
+
+1. **The log.** That is `log.txt`, and `log-previous.txt` if it is there. Both are in `ux0:data/tsto-vita/`. Copy them right after it happens, because every start begins a new log.
+2. **A screenshot.** Hold the PS button and press START. You find the picture in the Photos app. A photo or a short video made with your phone is fine too.
+3. **What you did just before**, and how big your town is.
+
+Never attach the APK or other files of the game.
 
 ## Remove it
 
