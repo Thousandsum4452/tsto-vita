@@ -6,13 +6,14 @@
 #include "bionic.h"
 #include "vnet.h"
 #include "../core/log.h"
+#include "../platform/platform.h"
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #define NSOCK (1024 - BIONIC_SOCK_FD_BASE)
-#define CHAN_CAP (256 * 1024)
+#define CHAN_CAP (64 * 1024)                     // two for each connection, and they stay open: with 256 KB they were 1.5 MB of the game's heap
 
 // Android's numbers
 enum { B_AF_UNIX = 1, B_AF_INET = 2, B_AF_INET6 = 10 };
@@ -42,13 +43,17 @@ static void chan_maybe_free(Chan *c) {
 }
 static size_t chan_take(Chan *c, void *dst, size_t n, bool peek) {
     size_t k = n < c->len ? n : c->len;
-    for (size_t i = 0; i < k; i++) ((uint8_t *)dst)[i] = c->buf[(c->head + i) % CHAN_CAP];
+    const size_t first = k < CHAN_CAP - c->head ? k : CHAN_CAP - c->head;     // (up to the end of the buffer, then from its beginning)
+    memcpy(dst, c->buf + c->head, first);
+    memcpy((uint8_t *)dst + first, c->buf, k - first);
     if (!peek) { c->head = (c->head + k) % CHAN_CAP; c->len -= k; }
     return k;
 }
 static size_t chan_put(Chan *c, const void *src, size_t n) {
     size_t k = CHAN_CAP - c->len < n ? CHAN_CAP - c->len : n;
-    for (size_t i = 0; i < k; i++) c->buf[(c->head + c->len + i) % CHAN_CAP] = ((const uint8_t *)src)[i];
+    const size_t at = (c->head + c->len) % CHAN_CAP, first = k < CHAN_CAP - at ? k : CHAN_CAP - at;
+    memcpy(c->buf + at, src, first);
+    memcpy(c->buf, (const uint8_t *)src + first, k - first);
     c->len += k;
     return k;
 }
@@ -174,6 +179,7 @@ void vconn_close(VConn *c) {
 }
 
 static void *serve_thread(void *p) {
+    plat_thread_is(THREAD_HELPS);
     VConn *c = p;
     g_handler.serve(c, g_handler.user);
     return NULL;

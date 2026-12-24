@@ -46,6 +46,9 @@ void packages_release(void);
 // isn't doing that now.
 bool packages_loading(int *done, int *total);
 
+// The town is open: what comes from the packages now is for the game that is played (ready.c, moves.c)
+void packages_in_play(void);
+
 // Before the built-in server hands the game a package that it asked for itself (packages_prepare() could not do it):
 // waits, 5 seconds at most, until the game has begun to unpack all but 16 of the ones it got (see above: 1 MB each).
 void packages_before_delivery(void);

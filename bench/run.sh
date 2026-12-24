@@ -5,6 +5,7 @@
 # is DATA/log.txt as on the Vita (with the game's own lines), what the graphics saw is in DATA/run.out.
 #   GPU=1                  with the real vitaGL on a stand-in for the Vita's graphics chip (bench/gpu) instead of graphics
 #                          that accept everything; "[gpu] PROBLEM" in run.out is what the console would choke on
+#   BEHIND=1               with GPU=1: is what a drawing reads still there, and the same, two frames later? The console's chip is that far behind
 #   PICTURES=5             with GPU=1: a picture every 5 seconds, DATA/picture-001.ppm, ...
 #   PLAY=60                taps until the town is open, then anywhere for 60 seconds; then the run ends
 #   TAPS="20000:480:272"   taps in places of your own, as frame:x:y,... on the 960x544 screen
@@ -23,6 +24,7 @@
 #   CHECK_XML=FOLDER       only reads all .xml files of that folder, with the game's reader and with ours, and compares (bench/check_xml.c)
 #   CHECK_ORDER=1          every building is put into the drawing order twice, by the game's code and by ours, and the lists are compared;
 #                          is every building asleep, awake and drawn as the game wants it? (bench/check_order.c)
+#   CHECK_ROADS=1          only the part of that for the road maps (src/game/roads.c)
 #   NO_DAILY=1             the window of the daily tasks doesn't open by itself (its package is needed for it, or the game crashes)
 #   LATER=86400            the console's clock goes ahead by so many seconds: the app was closed for a day
 #   HEAP_LIMIT=200         as if the heap had only so many MB for the game (src/android/heap.c)
@@ -57,6 +59,7 @@ if [ -z "$NOBUILD" ] && [ -n "$GPU" ]; then
 elif [ -z "$NOBUILD" ]; then
     $CC $CFLAGS -o "$PROGRAM" bench/run_game.c bench/control.c bench/check_xml.c bench/check_order.c $CORE $ANDROID $GAME $FAKE_GL $EXTRA $WRAPS $LIBS
 fi
+[ -n "$BEHIND" ] && export BENCH_BEHIND=1
 [ -n "$PICTURES" ] && export BENCH_PICTURES="$PICTURES"
 [ -n "$PLAY" ] && export BENCH_PLAY="$PLAY"
 [ -n "$TAPS" ] && export BENCH_TAPS="$TAPS"
@@ -69,6 +72,7 @@ fi
 [ -n "$NO_DAILY" ] && export BENCH_NO_DAILY=1
 [ -n "$CHECK_XML" ] && export BENCH_CHECK_XML="$CHECK_XML"
 [ -n "$CHECK_ORDER" ] && export BENCH_CHECK_ORDER=1
+[ -n "$CHECK_ROADS" ] && export BENCH_CHECK_ROADS=1
 [ -n "$LATER" ] && export BENCH_LATER="$LATER"
 well=0; crashed=0; hung=0
 for i in $(seq 1 "${TIMES:-1}"); do

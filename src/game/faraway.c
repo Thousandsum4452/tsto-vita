@@ -23,6 +23,7 @@
 #include "crowd.h"
 #include "groups.h"
 #include "order.h"
+#include "pace.h"
 #include "shapes.h"
 #include "view.h"
 #include "../android/spare.h"
@@ -39,16 +40,17 @@
 
 typedef struct Building Building;
 #define FIELD(b, at, type) (*(type *)(void *)((char *)(b) + (at)))
-enum { BOX = 224, FLAGS = 280, DISTANCE = 376, ASLEEP = 0x80, DO_TURN = 12, TURNS = 64, SHAPE = 28, IN_PICTURE = 0x1000000, TURNS_NEAR = 8 };
+enum { BOX = 224, FLAGS = 280, DISTANCE = 376, ASLEEP = 0x80, DO_TURN = 12, TURNS = 64, SHAPE = 28, IN_PICTURE = 0x1000000, TURNS_NEAR = 8, WHAT = 300, WHAT_KIND = 32, STATE = 281, GONE = 52 };
 typedef struct { const uintptr_t *functions; void ***blocks; uint32_t room; Places list; uint32_t a[12]; } Sorter;                  // (order.c: Order, from `blocks` on)
-typedef struct { uint32_t a[183]; Sorter *all; } Land;
-_Static_assert(offsetof(Land, all) == 732, "the game's layout");
+typedef struct Person { struct Person *next, *before; const void *who; } Person;                    // std::list
+typedef struct { uint32_t a[84]; Person people; uint32_t b[96]; Sorter *all; } Land;                 // (the list's own node has no `who`)
+_Static_assert(offsetof(Land, people) == 336 && offsetof(Land, all) == 732, "the game's layout");
 
 // What is known of each, side by side: where it is and how big, in what state it was last seen, and when it had its last turn. And where it is once
 // more, as short as it goes, for the one thing that is asked of all of them in every turn
-enum { NEAR_ONE = 1, AWAKE = 2, ALWAYS = 4, TO_BE_SEEN = 8, FRESH = 16 };    // ALWAYS: the game counts it as near wherever it stands; FRESH: it has asked for no picture since it was asleep
+enum { NEAR_ONE = 1, AWAKE = 2, ALWAYS = 4, TO_BE_SEEN = 8, FRESH = 16 };    // ALWAYS: the game counts it as near wherever it stands; FRESH: it has had no picture since it was asleep
 typedef struct { int16_t x, z, reach; } Short;                               // reach: the game measures to the nearest corner, that may be so much closer
-typedef struct { Short *at; Stand *stand; Building **b; uint32_t *since; uint8_t *state; } List;
+typedef struct { Short *at; Stand *stand; Building **b; uint32_t *since; uint8_t *state; uintptr_t *kind; } List;                      // kind: as it was at its last turn
 static struct {
     List now, before;                            // (how it was before the list changed)
     int n, room;
@@ -73,8 +75,9 @@ enum { MOST_MS = 60, FEWEST = 4, ANY = 1000 };
 static struct { unsigned most, now; uint32_t us; float without, each; bool refused, seen_refused, before; } g_wake = { .most = ANY };        // most: that may wake up in this turn
 void faraway_took(uint32_t us) { g_wake.us += us; }
 
-static bool g_fresh, g_asked;                    // the building whose turn it is
-bool faraway_not_seen_yet(void) { g_asked = true; return g_fresh; }
+static bool g_fresh, g_has;                      // the building whose turn it is
+bool faraway_not_seen_yet(void) { return g_fresh; }
+void faraway_has_picture(void) { g_has = true; }
 static bool g_outside;                           // the building whose turn it is isn't in the picture
 bool faraway_turns_outside(void) { return g_outside; }
 
@@ -87,6 +90,10 @@ static float as_float(uint32_t bits) { float f; memcpy(&f, &bits, sizeof f); ret
 static uint32_t as_bits(float f) { uint32_t bits; memcpy(&bits, &f, sizeof bits); return bits; }
 static void turn(Building *b, uint32_t seconds) { (*(void (***)(Building *, uint32_t))(void *)b)[DO_TURN](b, seconds); }
 
+static uintptr_t kind_of(const Building *b) {
+    const char *what = b ? FIELD(b, WHAT, const char *) : NULL;
+    return what ? FIELD(what, WHAT_KIND, uintptr_t) : 0;
+}
 static bool is_same(const Land *l) {
     const Places *p = &l->all->list;
     return g_all.of == l && g_all.begin == p->begin.at && g_all.end == p->end.at && g_all.changes == *order_changes();
@@ -102,7 +109,9 @@ static bool make_room(List *l, int room) {
     if (since) l->since = since;
     void *state = realloc(l->state, (size_t)room);
     if (state) l->state = state;
-    return at && stand && b && since && state;
+    void *kind = realloc(l->kind, (size_t)room * sizeof *l->kind);
+    if (kind) l->kind = kind;
+    return at && stand && b && since && state && kind;
 }
 // Reads the list again. A building that was there before is a few places further on at most; one that isn't found gets its turn at once
 static bool read_all(const Land *l) {
@@ -122,11 +131,12 @@ static bool read_all(const Land *l) {
         while (j < had && j < k + 64 && old.b[j] != *at) j++;
         now.b[i] = *at;
         if (j < had && j < k + 64) {
-            now.at[i] = old.at[j]; now.stand[i] = old.stand[j]; now.since[i] = old.since[j]; now.state[i] = old.state[j];
+            now.at[i] = old.at[j]; now.stand[i] = old.stand[j]; now.since[i] = old.since[j]; now.state[i] = old.state[j]; now.kind[i] = old.kind[j];
             k = j + 1;
         } else {
             now.at[i] = (Short){ 0, 0, 0 }; now.stand[i] = (Stand){ 0, 0, 0, 0 };
             now.since[i] = g_clock - g_step; now.state[i] = ALWAYS;
+            now.kind[i] = kind_of(now.b[i]);
         }
         if (++at == last) { at = *++block; last = at + BLOCK; }
     }
@@ -166,9 +176,9 @@ static bool turn_one(const Land *l, int i, bool near, bool other) {
     g_outside = !(FIELD(b, FLAGS, uint32_t) & IN_PICTURE) && !other;
     const bool was_fresh = (g_all.now.state[i] & (AWAKE | ALWAYS)) == 0 || (g_all.now.state[i] & FRESH);
     g_fresh = was_fresh || !(g_all.now.state[i] & (TO_BE_SEEN | ALWAYS));
-    g_asked = false;
+    g_has = false;
     turn(b, waited);
-    const bool fresh = was_fresh && !g_asked;
+    const bool fresh = was_fresh && !g_has;
     g_outside = g_fresh = false;
     if (!is_same(l)) return false;
     const Stand now = faraway_stand(b);
@@ -176,6 +186,7 @@ static bool turn_one(const Land *l, int i, bool near, bool other) {
     const float ours = sqrtf(square(middle[0] - now.x) + square(middle[1] - now.z)), games = sqrtf(FIELD(b, DISTANCE, float));
     const uint32_t flags = FIELD(b, FLAGS, uint32_t);
     g_all.now.stand[i] = now;
+    g_all.now.kind[i] = kind_of(b);
     g_all.now.at[i] = (Short){ rounded(now.x), rounded(now.z), rounded(reach) };
     g_all.now.state[i] = (uint8_t)((near ? NEAR_ONE : 0) | (flags & ASLEEP ? 0 : AWAKE) | (flags & IN_PICTURE ? TO_BE_SEEN : 0) |
                                    (!other && fabsf(ours - games) > reach ? ALWAYS : 0) | (fresh ? FRESH : 0));
@@ -227,7 +238,7 @@ static bool may_wake(const Stand *s) {
     return false;
 }
 
-static void turn_all(Land *l, uint32_t seconds) {
+static void turn_each(Land *l, uint32_t seconds) {
     static uint32_t turns;
     turns++;
     g_step = (uint32_t)(as_float(seconds) * 1e6f + 0.5f);
@@ -264,17 +275,67 @@ static void turn_all(Land *l, uint32_t seconds) {
     }
 }
 
+// While the map moves the circle of those near is a little ahead of it: by as much as it moves in AHEAD_S, and so far that what is in the picture stays inside.
+// So a building begins to load earlier, and those that come are nearer than those that go. (The middle is the game's own; it gets it back.)
+#define AHEAD_S 0.5f
+#define INSIDE 0.53f                             // from the middle to a corner, and a little more
+static void turn_all(Land *l, uint32_t seconds) {
+    static float x, z, fast_x, fast_z;           // where it was, and how fast it moves
+    float *middle = (float *)(uintptr_t)g_middle();
+    const float was_x = middle[0], was_z = middle[1], s = as_float(seconds), whole = sqrtf(as_float(g_near_as_is()));          // (whole: from corner to corner)
+    if (s > 0.001f) {
+        const float dx = was_x - x, dz = was_z - z;
+        const bool jumps = !(fabsf(dx) + fabsf(dz) < whole / 2);             // to a quest: from there on it stands
+        fast_x = jumps ? 0 : fast_x + (dx / s - fast_x) / 2;
+        fast_z = jumps ? 0 : fast_z + (dz / s - fast_z) / 2;
+        x = was_x;
+        z = was_z;
+    }
+    float ahead_x = fast_x * AHEAD_S, ahead_z = fast_z * AHEAD_S;
+    const float far = sqrtf(square(ahead_x) + square(ahead_z)), most = whole * (g_reach - INSIDE);
+    if (far > most) { ahead_x *= most / far; ahead_z *= most / far; }
+    const float to_x = was_x + ahead_x, to_z = was_z + ahead_z;
+    middle[0] = to_x;
+    middle[1] = to_z;
+    turn_each(l, seconds);
+    if (!(middle[0] < to_x || middle[0] > to_x)) middle[0] = was_x;           // (unless somebody moved the map in the meantime)
+    if (!(middle[1] < to_z || middle[1] > to_z)) middle[1] = was_z;
+}
+
 bool faraway_building(int i, float *x, float *z) {
     if (!g_all.of || i < 0 || i >= g_all.n) return false;
     *x = g_all.now.stand[i].x;
     *z = g_all.now.stand[i].z;
     return true;
 }
+bool faraway_of_kind(const void *land, uintptr_t kind, void **building) {
+    const Land *l = land;
+    if (!g_all.of || !is_same(l)) return false;
+    *building = NULL;
+    for (int i = 0; i < g_all.n; i++) {
+        if (g_all.now.kind[i] != kind) continue;
+        const Building *b = g_all.now.b[i];
+        if (kind_of(b) != kind || (FIELD(b, STATE, uint8_t) & 2) || (FIELD(b, GONE, uint8_t) & 1)) continue;
+        *building = g_all.now.b[i];
+        break;
+    }
+    return true;
+}
 void faraway_reach(bool short_one) { g_reach = short_one ? REACH_SHORT : REACH; }
 
+// In a frame in which the town has no turn everybody stands where he stood: the list is the one of the frame before, as long as nobody came or went
+static struct { const Land *of; uint32_t people; } g_linked;
+static uint32_t people_of(const Land *l) {
+    uint32_t sum = 1;
+    for (const Person *p = l->people.next; p && p != &l->people; p = p->next) sum = (sum ^ (uint32_t)(uintptr_t)p->who) * 16777619u;
+    return sum;
+}
 static void link_awake(Land *l) {
     static Sorter part;
     int n = 0;
+    const uint32_t people = people_of(l);
+    if (pace_only_draws() && is_same(l) && g_linked.of == l && g_linked.people == people) return;
+    g_linked.of = NULL;
     crowd_begin();
     if (!is_same(l)) { g_link(l); return; }
     if (g_all.n + BLOCK > g_awake.room) {
@@ -296,6 +357,8 @@ static void link_awake(Land *l) {
     l->all = &part;
     g_link(l);
     l->all = all;
+    g_linked.of = l;
+    g_linked.people = people;
 }
 
 #define LOOP 0x1001a40u                          // in the game's turn of the town: r4 the land, r8 the time, then a loop over all buildings

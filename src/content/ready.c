@@ -332,6 +332,7 @@ static void save(void) {                         // (the state is OFF: nobody el
 
 static void *finish(void *u) {
     (void)u;
+    plat_thread_is(THREAD_HELPS);
     plat_sleep_ms(AFTER_MS);
     pthread_mutex_lock(&g_lock);
     bool mine = on();

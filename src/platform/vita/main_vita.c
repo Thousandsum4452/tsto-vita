@@ -25,6 +25,7 @@
 #include "../../core/work.h"
 #include "../../game/game.h"
 #include "../../game/gameicons.h"
+#include "../../game/pace.h"
 #include "../../game/pad.h"
 #include "../../game/saves.h"
 #include "../../game/touch.h"
@@ -32,6 +33,7 @@
 #include "../../gfx/gl_vita.h"
 #include "../../gfx/shaders.h"
 #include "../../jni/java_side.h"
+#include "../../setup/livearea.h"
 #include "../../setup/setup.h"
 #include "../../server/server.h"
 #include "../../server/town.h"
@@ -54,7 +56,7 @@
 #include <sys/stat.h>
 #include <vitaGL.h>
 
-#define APP_VERSION "0.3.8 (alpha)"
+#define APP_VERSION "0.4.1 (alpha)"
 
 int _newlib_heap_size_user = HEAP_MB << 20;     // (how the memory is shared out: memory.h)
 // The game starts and draws on this thread (30 KB of stack are enough for it on the bench), and the Vita's shader compiler
@@ -332,10 +334,14 @@ static MenuAnswer run(void) {
         const PadView view = menu_is_open() ? put_away : pad_view();
         overlay_show(&view, game_width(), game_height(), menu_is_open() || settings_number("tips", 1) != 0);
         game_watch_memory();
+        livearea_frame();
         game_frame();
         batch_end_frame();
         watch_drawn();
+        eglSwapInterval(0, (EGLint)pace_screens());
+        const uint64_t done = work_begin();
         vglSwapBuffers(GL_FALSE);
+        work_end(WORK_SHOWING, done, 0);
         work_frame((uint32_t)(plat_us() - begun));
         static int drawn;
         if (++drawn == 300) shaders_work();
@@ -406,6 +412,7 @@ int main(void) {
     if (r == SETUP_NO_APK) stop_with("Game files needed", msg, "Use the APK of your own copy of the game. Nothing of the game comes with this app.");
     if (r != SETUP_OK) stop_with("Setup failed", msg, NULL);
     prepare_content();
+    livearea_prepare();
     if (pad_cross_wanted()) {
         gameicons_prepare();
         const GameIcon money = gameicon_money();
@@ -450,6 +457,7 @@ int main(void) {
     log_objects("before the game starts");
     watch_start(picture.width, picture.height);
     work_main_thread();
+    plat_thread_is(THREAD_DRAWS);
     if (!game_start()) { LOGE("vita", "the game did not start"); log_flush(); plat_exit(1); }
     menu_towns();
     MenuAnswer end = run();

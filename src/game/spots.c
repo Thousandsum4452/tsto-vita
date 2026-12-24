@@ -32,6 +32,58 @@ Spot spots_of(Part *p) {
     if (!(x1 - x0 >= 2 && y1 - y0 >= 2 && x0 > -1e5f && y0 > -1e5f && x1 < 1e5f && y1 < 1e5f)) return (Spot){ 0 };
     return (Spot){ (int)x0, (int)y0, (int)(x1 - x0), (int)(y1 - y0), false, -1, (p->kind & (PAGES | DRAGGED)) == SLIDER, p, p->name };
 }
+// What is seen of a button is mostly smaller than what a finger can hit: "Place" is a bar of 24 pixels in an area of 90. A button holds what it is drawn
+// with itself: a picture and what lies on it, once more for when it is pressed. Some have nothing of their own; then their pictures stand beside them, in
+// the same container or in containers there, and those count that lie within the area.
+enum { ITS_PICTURE = 244, ON_IT = 256, DEEP = 4, NEAR = 6 };
+typedef struct { const Spot *in; bool anywhere; float x0, y0, x1, y1; } Seen;
+static void look_at_picture(Seen *s, const Part *p, const float above[16], int depth) {
+    if (!p || !p->visible || p->hidden || depth > DEEP) return;
+    float m[16];                                 // where it stands: the place of what it is in, and then its own
+    for (int row = 0; row < 16; row += 4)
+        for (int k = 0; k < 4; k++) m[row + k] = above[row] * p->place[k] + above[row + 1] * p->place[4 + k] + above[row + 2] * p->place[8 + k] + above[row + 3] * p->place[12 + k];
+    const uint32_t what = p->kind & WHAT;
+    if (what == CONTAINER && p->parts) for (Part **at = p->parts->first; at != p->parts->last; at++) if (*at && (*at)->active) look_at_picture(s, *at, m, depth + 1);
+    if (what != IS_GRAPHIC && what != IS_RECT) return;
+    const float w = AT(float, p, BIG_AS), h = AT(float, p, BIG_AS + 4);
+    if (!(w >= 3 && h >= 3 && w < 2000 && h < 2000)) return;
+    const float ax = m[3], ay = m[7], bx = ax + m[0] * w, by = ay + m[5] * h;
+    const float x0 = ax < bx ? ax : bx, x1 = ax < bx ? bx : ax, y0 = ay < by ? ay : by, y1 = ay < by ? by : ay;
+    if (!s->anywhere && (x0 < (float)(s->in->x - NEAR) || y0 < (float)(s->in->y - NEAR) || x1 > (float)(s->in->x + s->in->w + NEAR) || y1 > (float)(s->in->y + s->in->h + NEAR))) return;
+    if (s->x0 > x0) s->x0 = x0;
+    if (s->y0 > y0) s->y0 = y0;
+    if (s->x1 < x1) s->x1 = x1;
+    if (s->y1 < y1) s->y1 = y1;
+}
+static bool is_shape(const Seen *s, const Spot *button) {                    // (not only a small sign on it, and not something that fills the screen)
+    const float w = s->x1 - s->x0, h = s->y1 - s->y0;
+    return w >= 16 && h >= 12 && w * h * 8 > (float)(button->w * button->h) && w < (float)(button->w * 2 + 40) && h < (float)(button->h * 2 + 40);
+}
+Spot spots_seen(const Spot *button) {
+    const Part *p = button->part;
+    if (!g_base || !p) return *button;
+    float m[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    Seen s = { button, true, 1e6f, 1e6f, -1e6f, -1e6f };
+    if ((p->kind & WHAT) == BUTTON) {
+        ((void (*)(const Part *, float *))(g_base + PLACE_OF))(p, m);
+        look_at_picture(&s, AT(const Part *, p, ITS_PICTURE), m, 0);
+        look_at_picture(&s, AT(const Part *, p, ON_IT), m, 0);
+    }
+    if (!is_shape(&s, button) && p->parent && p->parent->parts) {
+        const float none[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+        memcpy(m, none, sizeof m);
+        ((void (*)(const Part *, float *))(g_base + PLACE_OF))(p->parent, m);
+        s = (Seen){ button, false, 1e6f, 1e6f, -1e6f, -1e6f };
+        for (Part **at = p->parent->parts->first; at != p->parent->parts->last; at++) if (*at && (*at)->active) look_at_picture(&s, *at, m, 0);
+    }
+    Spot one = *button;
+    if (!is_shape(&s, button)) return one;
+    one.x = (int)s.x0;
+    one.y = (int)s.y0;
+    one.w = (int)(s.x1 - s.x0);
+    one.h = (int)(s.y1 - s.y0);
+    return one;
+}
 static void add(Search *s, Part *p, bool list) {
     if (s->n >= s->most) return;
     Spot one = spots_of(p);

@@ -359,6 +359,53 @@ static void test_reading(void) {
     rf_close(n);
 }
 
+// More packages than stay open on the card, read by the game and by threads of ours at the same time
+enum { PACKS = 130, PACK = 50000 };
+static struct { char path[540]; } g_pack[PACKS];
+static const uint8_t *g_all;
+static void *read_packs(void *arg) {
+    unsigned seed = (unsigned)(uintptr_t)arg, wrong = 0;
+    static __thread uint8_t a[20000];
+    for (int i = 0; i < 4000; i++) {
+        const int k = rand_r(&seed) % PACKS;
+        const uint32_t n = 1 + (uint32_t)rand_r(&seed) % (i % 50 ? 3000 : sizeof a), at = (uint32_t)rand_r(&seed) % (PACK - n);
+        FILE *f = rf_open_content(1000 + k, g_pack[k].path, PACK);
+        RfPackage package;
+        if (i % 3) { rf_seek(f, (long)at, SEEK_SET); wrong += rf_read(f, a, n) != n; rf_close(f); }
+        else { wrong += !rf_package(f, &package); rf_close(f); wrong += !rf_read_package(&package, at, a, n, i % 2); }
+        wrong += memcmp(a, g_all + k * 7 + at, n) != 0;
+        if (i % 500 == 0) rf_give_way();
+    }
+    return (void *)(uintptr_t)wrong;
+}
+static void test_packages_together(void) {
+    static uint8_t all[PACK + PACKS * 7];
+    unsigned seed = 5;
+    for (size_t i = 0; i < sizeof all; i++) all[i] = (uint8_t)rand_r(&seed);
+    g_all = all;
+    for (int i = 0; i < PACKS; i++) {
+        snprintf(g_pack[i].path, sizeof g_pack[i].path, "%s/pack-%d", plat_data_dir(), i);
+        FILE *o = fopen(g_pack[i].path, "wb");
+        fwrite(all + i * 7, 1, PACK, o);
+        fclose(o);
+    }
+    rf_in_play();
+    pthread_t t[4];
+    for (uintptr_t i = 0; i < 4; i++) pthread_create(&t[i], NULL, read_packs, (void *)(i + 1));
+    for (int i = 0; i < 4; i++) { void *wrong; pthread_join(t[i], &wrong); CHECK(wrong == NULL); }
+    // what was opened stays open
+    const unsigned before = rf_card_time().opens;
+    for (int round = 0; round < 3; round++) for (int k = 0; k < 60; k++) {
+        uint8_t b[16];
+        FILE *f = rf_open_content(1000 + k, g_pack[k].path, PACK);
+        rf_give_way();
+        CHECK(rf_read(f, b, 16) == 16 && !memcmp(b, all + k * 7, 16));
+        rf_close(f);
+    }
+    CHECK(rf_card_time().opens <= before + 60);
+    for (int i = 0; i < PACKS; i++) { rf_forget(1000 + i); remove(g_pack[i].path); }
+}
+
 static int g_once_runs;
 static void once_fn(void) { g_once_runs++; }
 // The files the game writes itself: answered from memory, written by a thread of ours (savefiles.c)
@@ -843,6 +890,7 @@ int main(void) {
     test_thread_ends();
     test_reading();
     test_own_files();
+    test_packages_together();
     test_locks_under_load();
     test_net();
     test_misc();

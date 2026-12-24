@@ -56,6 +56,7 @@ static void write_out(void) {
 
 static void *writer(void *u) {
     (void)u;
+    plat_thread_is(THREAD_HELPS);
     for (;;) {
         plat_sleep_ms(EVERY_MS);
         if (__atomic_load_n(&g_used, __ATOMIC_RELAXED)) write_out();

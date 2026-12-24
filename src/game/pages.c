@@ -10,9 +10,11 @@
 // - those outside the picture come after those in it,
 // - and don't ask at all while places are scarce. (They ask in every eighth turn only, so that is found out over some turns: else each
 //   throws out the picture of one who is asked for in the next turn, and all are read again and again.)
-// - when those in the picture alone are too many, their size gets one more page, if the graphics have so much to spare.
+// - when those in the picture alone are too many, their size gets one more page, if the graphics have so much to spare; and when they
+//   have more than that, also when only those outside find no room.
 // And whoever had a place in the frame before keeps it. To find out the game compares each name with all of those: 80,000 times in such a town.
 #include "pages.h"
+#include "ahead.h"
 #include "faraway.h"
 #include "pace.h"
 #include "pictures.h"
@@ -25,9 +27,10 @@
 #include <stdio.h>
 #include <string.h>
 
-enum { SIZES = 12, PAGE_MB = 8, SPARE_MB = 14, MOST_PAGES = 3, PATIENCE_MS = 1500, TURNS_OUTSIDE = 8 };                  // SPARE_MB: has to be left when a page more was made
-typedef struct { uint8_t a[32]; int wanted; uint8_t b[1600]; int places; uint8_t c[12]; int pages, most; uint8_t d[8]; int w, h, wide, tall; } Pages;     // one size
-_Static_assert(offsetof(Pages, wanted) == 32 && offsetof(Pages, places) == 1636 && offsetof(Pages, pages) == 1652 && offsetof(Pages, most) == 1656 &&
+enum { SIZES = 12, PAGE_MB = 8, SPARE_MB = 14, SPARE_MORE_MB = 18, MOST_PAGES = 3, PATIENCE_MS = 1500, TURNS_OUTSIDE = 8 };                  // SPARE_MB: has to be left when a page more was made (SPARE_MORE_MB: when it is for those outside the picture)
+typedef struct { uint32_t a[3]; } Name;
+typedef struct { uint8_t a[32]; int wanted; uint8_t b[1552]; const Name *free_name, *free_end; uint8_t b2[40]; int places; uint8_t c[12]; int pages, most; uint8_t d[8]; int w, h, wide, tall; } Pages;     // one size
+_Static_assert(offsetof(Pages, wanted) == 32 && offsetof(Pages, free_name) == 1588 && offsetof(Pages, places) == 1636 && offsetof(Pages, pages) == 1652 && offsetof(Pages, most) == 1656 &&
                offsetof(Pages, wide) == 1676, "the game's layout");
 static struct {
     const Pages *of;
@@ -40,19 +43,20 @@ static struct {
 static int g_scarce = -1;                        // this size has too few places, or -1
 static uint32_t g_outside[32];                   // which pictures were asked for outside the picture lately while places are scarce, of all sizes
 static unsigned g_frames;
+static uint64_t g_scarce_since;
 
 static void (*g_ask)(void *pages, const void *name, uint32_t distance, int size, uint32_t a, uint32_t b, uint32_t c);            // (distance: a float in an integer's register)
 static void (*g_share_out)(Pages *p);
 
+static float as_float(uint32_t bits) { float f; memcpy(&f, &bits, sizeof f); return f; }
 static void ask(void *pages, const void *name, uint32_t distance, int size, uint32_t a, uint32_t b, uint32_t c) {
+    if (pages_have(pages, name)) { faraway_has_picture(); unseen_has_picture(); }
     if (faraway_turns_outside()) {
         const uint32_t *n = name, k = (n[0] * 31 + n[1] * 17 + n[2]) * 2654435761u >> 22;
         g_outside[k / 32] |= 1u << k % 32;
         if (g_scarce >= 0) return;
-        if (faraway_not_seen_yet()) pictures_later(name);
-        float d;
-        memcpy(&d, &distance, sizeof d);
-        d += 1e6f;
+        const float d = as_float(distance) + 1e6f;
+        if (faraway_not_seen_yet() || ahead_moves(name)) pictures_later(name, d);
         memcpy(&distance, &d, sizeof distance);
         int before[SIZES];
         for (int i = 0; i < SIZES && g_size[i].of; i++) before[i] = g_size[i].of->wanted;
@@ -61,7 +65,8 @@ static void ask(void *pages, const void *name, uint32_t distance, int size, uint
         return;
     }
     if (unseen_needs_no_picture()) return;
-    if (faraway_not_seen_yet() || unseen_comes_in()) pictures_later(name);
+    ahead_asks(pages, name);
+    if (faraway_not_seen_yet() || unseen_comes_in()) pictures_later(name, as_float(distance));
     g_ask(pages, name, distance, size, a, b, c);
 }
 static int count_bits(uint32_t *bits, int n) {   // and none are left
@@ -84,6 +89,11 @@ static void share_out(Pages *p) {                // once a frame for each size: 
         g_size[i].since = 0;
         LOGI("pages", "%d pictures of %dx%d are to be seen, %d have room: a page more for them (%u MB were free)", p->wanted, p->wide, p->tall, room, (unsigned)(spare_left() >> 20));
     }
+    if (g_scarce == i && p->most < MOST_PAGES && plat_ms() - g_scarce_since > PATIENCE_MS && spare_left() >= (size_t)(SPARE_MORE_MB + PAGE_MB) << 20) {
+        p->most++;                               // (else those outside don't ask, and each building only begins to load when it is to be seen)
+        g_scarce = -1;
+        LOGI("pages", "no room for pictures of %dx%d from outside the picture: a page more for them (%u MB were free)", p->wide, p->tall, (unsigned)(spare_left() >> 20));
+    }
     const int seen = p->wanted - g_size[i].outside_now;
     g_size[i].outside_now = 0;
     if (seen > g_size[i].seen) g_size[i].seen = seen;
@@ -94,6 +104,7 @@ static void share_out(Pages *p) {                // once a frame for each size: 
     }
     if (g_scarce < 0 && p->most > 0 && scarce) {
         g_scarce = i;
+        g_scarce_since = plat_ms();
         g_frames = 0;
         memset(g_outside, 0, sizeof g_outside);
     } else if (g_scarce == i && ++g_frames % (2 * TURNS_OUTSIDE) == 0 && p->wanted + count_bits(g_outside, 32) < room * 7 / 8) g_scarce = -1;     // room for those outside as well by now
@@ -114,7 +125,6 @@ void pages_tell(char *text, size_t n) {
 }
 
 // Where among these names is this one? `end`: nowhere
-typedef struct { uint32_t a[3]; } Name;
 static const Name *find_name(const Name *at, const Name *end, const Name *name) {
     const uint32_t a = name->a[0], b = name->a[1], c = name->a[2];
     const uint32x4_t a4 = vdupq_n_u32(a), b4 = vdupq_n_u32(b), c4 = vdupq_n_u32(c);
@@ -125,6 +135,28 @@ static const Name *find_name(const Name *at, const Name *end, const Name *name) 
     }
     while (at < end && (at->a[1] != b || at->a[0] != a || at->a[2] != c)) at++;
     return at;
+}
+
+// Which names are in them now: two bits for each in a field, so one question is as good as free. One in some thousand that isn't there is taken for one that is
+typedef struct { uint8_t a[28]; const Pages *of_size[8]; } AllPages;
+enum { FIELD = 1 << 16 };
+static uint32_t g_names[FIELD / 32], g_names_turn;
+static uint32_t bits_of(const Name *n) { return ((n->a[0] * 31 + n->a[1]) * 2654435761u ^ n->a[2]) * 0x85ebca6bu; }
+bool pages_have(const void *all, const void *name) {
+    if (g_names_turn != pace_turn()) {
+        g_names_turn = pace_turn();
+        memset(g_names, 0, sizeof g_names);
+        for (int i = 0; i < 8; i++) {
+            const Pages *p = ((const AllPages *)all)->of_size[i];
+            for (const Name *n = p ? p->free_name : NULL; n && n < p->free_end; n++) {
+                const uint32_t k = bits_of(n);
+                g_names[k % FIELD / 32] |= 1u << k % 32;
+                g_names[(k >> 16) / 32] |= 1u << (k >> 16) % 32;
+            }
+        }
+    }
+    const uint32_t k = bits_of(name);
+    return (g_names[k % FIELD / 32] >> k % 32 & 1) && (g_names[(k >> 16) / 32] >> (k >> 16) % 32 & 1);
 }
 
 #define ASK 0x134c07cu

@@ -48,9 +48,16 @@ int plat_dirent_type(const void *dirent);
 
 // ---- system ----------------------------------------------------------------------------------------
 uint32_t plat_thread_id(void);
+// Each thread says once what it is there for. The Vita gives a core to whoever is more urgent; threads that are equally urgent wait until the other one is
+// done. So the one that draws comes first, and a save of the town, seconds of work, can't stand in its way
+typedef enum { THREAD_DRAWS, THREAD_OF_THE_GAME, THREAD_HELPS } ThreadKind;
+void plat_thread_is(ThreadKind kind);
 void plat_random(void *buf, size_t n);    // unpredictable bytes
 bool plat_disk_space(const char *host_path, uint64_t *total, uint64_t *avail);
 void plat_exit(int code) __attribute__((noreturn));
+// The app's page on the home screen gets the files in this folder (setup/livearea.c). Negative: the system's error, and it stays as it was
+int plat_home_page(const char *dir);
+int plat_app_stamp(void);                 // another number after the app was installed anew
 
 // ---- crashes ---------------------------------------------------------------------------------------
 // On a crash: the fault address, registers and the game functions on the stack go to the log

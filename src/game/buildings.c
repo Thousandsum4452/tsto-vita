@@ -4,6 +4,7 @@
 // them anew, and for each it goes through every building of the town. The same for a building whose number is known, the first time each is asked for:
 // 7,861 times in the biggest town. (groups.c)
 #include "buildings.h"
+#include "faraway.h"
 #include "groups.h"
 #include "order.h"
 #include "../core/log.h"
@@ -38,6 +39,7 @@ static Sorter *only(Groups *g, const Land *l, uintptr_t key, KeyOf key_of) {
 typedef void (*ListKind)(Land *l, uintptr_t kind, void *out, int least, int flags);
 typedef void *(*Find)(Land *l, uintptr_t key);
 static ListKind g_list_kind;                     // puts those of a kind at the end of another list
+static void *(*g_one_of_kind)(Land *l, const uintptr_t *kind);
 static Find g_of_kind, g_by_number;              // the game's list of a kind; one building
 static void list_kind(Land *l, uintptr_t kind, void *out, int least, int flags) {
     Sorter *all = l->all;
@@ -51,6 +53,11 @@ static void *of_kind(Land *l, uintptr_t kind) {
     void *list = g_of_kind(l, kind);
     l->all = all;
     return list;
+}
+// "Is there one?" Asked by a condition of a quest every now and then, once: each time through the whole town, 3 ms. Who gets turns anyway knows what kind they are
+static void *one_of_kind(Land *l, const uintptr_t *kind) {
+    void *b;
+    return faraway_of_kind(l, *kind, &b) ? b : g_one_of_kind(l, kind);
 }
 static void *by_number(Land *l, uintptr_t number) {
     Sorter *all = l->all;
@@ -69,6 +76,7 @@ static const struct { uint32_t at, code[4]; void *fn, *original; } g_places[] = 
     { 0x1000978u, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd02cu, 0xe1a06001u }, (void *)list_kind, &g_list_kind },
     { 0xffed78u, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd034u, 0xe1a06000u }, (void *)of_kind, &g_of_kind },
     { 0xffd3e0u, { 0xe92d4bf0u, 0xe28db018u, 0xe24dd028u, 0xe1a04001u }, (void *)by_number, &g_by_number },
+    { 0xffe0f8u, { 0xe92d4830u, 0xe28db008u, 0xe24dd020u, 0xe1a04001u }, (void *)one_of_kind, &g_one_of_kind },
 };
 void buildings_apply(const SoModule *m) {
     if (!m) return;

@@ -103,6 +103,7 @@ static void is_there(Loaded *l, uint8_t *data) { // (under the lock)
 }
 static void *read_loops(void *unused) {
     (void)unused;
+    plat_thread_is(THREAD_OF_THE_GAME);
     pthread_mutex_lock(&g_lock);
     for (;;) {
         Loaded *l = NULL;

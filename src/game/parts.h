@@ -25,6 +25,7 @@ struct Part {                                    // BGMenuObject, and what is ma
 enum { CONTAINER = 2, TOUCHED = 4, LIST = 0x44, SLIDER = 0x104, PAGES = 0x304, DRAGGED = 0x400 };         // DRAGGED: a button that can be pulled as well
 _Static_assert(offsetof(Part, owner) == 104 && offsetof(Part, name) == 116 && offsetof(Part, kind) == 132 && offsetof(Part, visible) == 161 &&
                offsetof(Part, active) == 165 && offsetof(Part, parts) == 176, "the game's layout");
+enum { IS_GRAPHIC = 8, IS_RECT = 0x30, BUTTON = 0x24, WHAT = 0x1ff, BIG_AS = 180 };              // a picture, a plain area; at BIG_AS of both: how wide and how high
 #define AT(type, part, place) (*(type *)(void *)((char *)(part) + (place)))
 typedef struct { Part *part; uint32_t a[3]; } Page;
 

@@ -17,6 +17,7 @@
 #include "batch.h"
 #include "../android/bionic.h"
 #include "../core/log.h"
+#include "../core/work.h"
 #include "../loader/symbols.h"
 #include <arm_neon.h>
 #include <math.h>
@@ -55,6 +56,7 @@ static Corner *g_corner;                         // the buffer: ROOM corners, us
 static uint32_t g_used, g_begun[FRAMES], g_from; // corners since the start; where the last frames began, and what waits now
 static unsigned g_frame;
 static BatchCount g_count;
+static unsigned g_told;
 static bool g_off;
 
 static struct {
@@ -148,6 +150,7 @@ static void layout(const Program *p) {           // where the corners of what wa
 static void draw_all(void) {
     static const float as_it_is[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     if (!g_batches) return;
+    const uint64_t begun = work_begin();
     glBindVertexArray(g_vao);
     glBindBuffer(GL_ARRAY_BUFFER, g_buffer);
     if (g_game.unit) glActiveTexture(GL_TEXTURE0);
@@ -187,6 +190,7 @@ static void draw_all(void) {
     if (g_game.unit) glActiveTexture(GL_TEXTURE0 + g_game.unit);
     g_batches = g_parts = g_indices = 0;
     g_from = g_used;
+    work_end(WORK_DRAWING, begun, 0);
 }
 void batch_end_frame(void) {
     draw_all();
@@ -224,12 +228,18 @@ static bool looks_right(Program *p) {
     }
     return p->matrix != -1 && p->place >= 0 && (!p->texture || p->uv >= 0) && (!p->vertex_colour || p->rgba >= 0);
 }
-static const uint8_t *data_of(GLint attribute, GLint size, GLenum type) {      // NULL: it can't be read here
+// NULL: it can't be read here. bytes: so many are there, from what is returned on
+static const uint8_t *data_of(GLint attribute, GLint size, GLenum type, uint32_t *bytes) {
     if (attribute < 0 || attribute >= ATTRIBUTES || !(g_game.enabled & 1u << attribute)) return NULL;
     const Attribute *a = &g_game.a[attribute];
     if (a->type != type || a->size < size || a->stride <= 0) return NULL;
     const uint8_t *base = a->buffer ? read_buffer(a->buffer) : NULL;
-    return a->buffer && !base ? NULL : base + (uintptr_t)a->at;
+    if (!a->buffer) { *bytes = UINT32_MAX; return a->at; }
+    int all = 0;
+    vglBufferPointer(a->buffer, &all);
+    if (!base || (uintptr_t)a->at >= (uintptr_t)all) return NULL;
+    *bytes = (uint32_t)all - (uint32_t)(uintptr_t)a->at;
+    return base + (uintptr_t)a->at;
 }
 static uint32_t across(float from, float to) {   // these columns of the grid
     const int a = from <= -1 ? 0 : (int)((from + 1) * 16), b = to >= 1 ? 31 : (int)((to + 1) * 16);
@@ -288,26 +298,44 @@ static void put_any(Corner *to, const uint8_t *place, GLsizei step, const uint8_
     *least = low;
     *greatest = high;
 }
+static bool fits(uint32_t room, GLsizei step, uint32_t corner, uint32_t size) { return (uint64_t)corner * (uint32_t)step + size <= room; }
 static bool join(GLenum mode, GLsizei n, GLenum type, const void *indices) {
     Program *p = g_now;
     if (!p || mode != GL_TRIANGLES || type != GL_UNSIGNED_SHORT || n <= 0 || n > INDICES / 4 || !looks_right(p) || !ready()) return false;
     const float *m = p->m;
     if (m[12] != 0 || m[13] != 0 || m[14] != 0 || m[15] != 1) return false;   // (row after row; nothing gets smaller with the distance)
-    const uint8_t *place = data_of(p->place, 3, GL_FLOAT), *uv = p->texture ? data_of(p->uv, 2, GL_FLOAT) : NULL, *rgba = p->vertex_colour ? data_of(p->rgba, 4, GL_UNSIGNED_BYTE) : NULL;
+    uint32_t room = 0, room_uv = UINT32_MAX, room_rgba = UINT32_MAX;
+    const uint8_t *place = data_of(p->place, 3, GL_FLOAT, &room), *uv = p->texture ? data_of(p->uv, 2, GL_FLOAT, &room_uv) : NULL, *rgba = p->vertex_colour ? data_of(p->rgba, 4, GL_UNSIGNED_BYTE, &room_rgba) : NULL;
     const uint8_t *in_buffer = g_game.elements ? read_buffer(g_game.elements) : NULL;
     if (!place || (p->texture && !uv) || (p->vertex_colour && !rgba) || (g_game.elements && !in_buffer)) return false;
     const uint16_t *index = (const uint16_t *)(const void *)(in_buffer + (uintptr_t)indices);
-    uint32_t most = 0;
-    for (GLsizei i = 0; i < n; i++) if (index[i] > most) most = index[i];
-    if (++most > MOST_CORNERS) return false;
+    uint32_t most = 0, first_one = UINT16_MAX;
+    for (GLsizei i = 0; i < n; i++) {
+        if (index[i] > most) most = index[i];
+        if (index[i] < first_one) first_one = index[i];
+    }
+    // A drawing whose corners aren't all in its buffer would take whatever lies behind it: a triangle over half the screen
+    if (!fits(room, g_game.a[p->place].stride, most, 12) || (uv && !fits(room_uv, g_game.a[p->uv].stride, most, 8)) || (rgba && !fits(room_rgba, g_game.a[p->rgba].stride, most, 4))) {
+        if (g_count.broken++ == 0 && g_told < 20) {
+            g_told++;
+            LOGW("gl", "a drawing wants corner %u of %d bytes from place %u on, its buffer has %u bytes more: left out", most, (int)g_game.a[p->place].stride, (unsigned)(uintptr_t)g_game.a[p->place].at, room);
+        }
+        return true;
+    }
+    // The shape of an animation has the corners of all its steps one after the other, and only those of one step are drawn
+    const uint32_t corners = most - first_one + 1;
+    if (corners > MOST_CORNERS) return false;
     if (g_parts == PARTS || g_indices + n > INDICES) draw_all();
-    if (!has_room(most)) { g_count.too_many++; return false; }
+    if (!has_room(corners)) { g_count.too_many++; return false; }
 
     Corner *to = &g_corner[g_used % ROOM];
     float32x4_t least, greatest;
-    const GLsizei step = g_game.a[p->place].stride;
-    if (uv == place + 12 && !rgba && step == g_game.a[p->uv].stride) put_plain(to, place, step, most, m, &least, &greatest);
-    else put_any(to, place, step, uv, uv ? g_game.a[p->uv].stride : 0, rgba, rgba ? g_game.a[p->rgba].stride : 0, most, m, &least, &greatest);
+    const GLsizei step = g_game.a[p->place].stride, uv_step = uv ? g_game.a[p->uv].stride : 0, rgba_step = rgba ? g_game.a[p->rgba].stride : 0;
+    place += first_one * (uint32_t)step;
+    if (uv) uv += first_one * (uint32_t)uv_step;
+    if (rgba) rgba += first_one * (uint32_t)rgba_step;
+    if (uv == place + 12 && !rgba && step == uv_step) put_plain(to, place, step, corners, m, &least, &greatest);
+    else put_any(to, place, step, uv, uv_step, rgba, rgba_step, corners, m, &least, &greatest);
     const float left = vgetq_lane_f32(least, 0), right = vgetq_lane_f32(greatest, 0), below = vgetq_lane_f32(least, 1), above = vgetq_lane_f32(greatest, 1);
     if (!(left <= 1 && right >= -1 && below <= 1 && above >= -1)) { g_count.left_out++; return true; }                // nobody sees it
 
@@ -317,7 +345,7 @@ static bool join(GLenum mode, GLsizei n, GLenum type, const void *indices) {
     Batch *b = batch_for(p, cells, first, high);
     if (!b) { draw_all(); b = batch_for(p, cells, first, high); }
     for (int r = first; r <= high; r++) b->cells[r] |= cells;
-    const uint16_t base = (uint16_t)(g_used - g_from);
+    const uint16_t base = (uint16_t)(g_used - g_from - first_one);
     uint16_t *order = g_index + g_indices;
     for (GLsizei i = 0; i < n; i++) order[i] = (uint16_t)(index[i] + base);
     g_part[g_parts] = (Part){ (uint32_t)g_indices, (uint16_t)n, -1 };
@@ -325,7 +353,8 @@ static bool join(GLenum mode, GLsizei n, GLenum type, const void *indices) {
     else b->first = g_parts;
     b->last = g_parts++;
     g_indices += n;
-    g_used += most;
+    g_used += corners;
+    g_count.corners += corners;
     g_count.joined++;
     return true;
 }

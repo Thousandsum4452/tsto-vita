@@ -103,14 +103,15 @@ static void show_sign(const Canvas *c, PadButton b, int x, int y) {
     if (b == PAD_NONE) return;
     const char *key = g_keys[b];
     const int w = draw_width(SMALL_TEXT, key);
-    if (x - w / 2 >= 0 && x + w / 2 + 4 <= c->w) draw_text(c, SMALL_TEXT, x - w / 2, y - TIPS_H / 2, TIPS_H, key, INK, w);       // (text isn't cut off at the sides)
+    if (x + w / 2 + 4 > c->w) x = c->w - w / 2 - 4;                          // (at the edge of the screen: text isn't cut off at the sides)
+    if (x - w / 2 >= 0) draw_text(c, SMALL_TEXT, x - w / 2, y - TIPS_H / 2, TIPS_H, key, INK, w);
 }
 
 static void frame(uint32_t *pixels, int stride, int w, int h, int x0, int y0, int x1, int y1) {
-    enum { R = 9 };
+    enum { R = 7 };
     // From the outside in: a dark line, a wide bright one, a dark one
-    for (int ring = 0; ring < 7; ring++, x0++, y0++, x1--, y1--) {
-        const uint32_t color = ring < 2 || ring == 6 ? INK : YELLOW;
+    for (int ring = 0; ring < 5; ring++, x0++, y0++, x1--, y1--) {
+        const uint32_t color = ring == 0 || ring == 4 ? INK : YELLOW;
         const int r = R - ring > 1 ? R - ring : 1;
         for (int side = 0; side < 2; side++) {
             const int y = side ? y1 - 1 : y0, x = side ? x1 - 1 : x0;
@@ -139,10 +140,10 @@ void overlay_draw(uint32_t *pixels, int stride, int w, int h) {
         const Sprite s = { g_cross[v->collecting].pixels, CROSS_W, g_cross[0].h };
         draw_picture(&screen, &s, v->cross_x * w / game_w, v->cross_y * h / game_h);
     }
-    for (int i = 0; i < 2; i++) if (v->sign[i].on) show_sign(&screen, v->sign[i].button, v->sign[i].x * w / game_w, v->sign[i].y * h / game_h);
+    for (int i = 0; i < 3; i++) if (v->sign[i].on) show_sign(&screen, v->sign[i].button, v->sign[i].x * w / game_w, v->sign[i].y * h / game_h);
     if (v->what == VIEW_FRAME) {
-        static const int8_t beat[8] = { 0, 0, 1, 1, 2, 2, 1, 1 };            // it breathes a little, so that it is seen
-        const int out = 5 + beat[plat_ms() / 90 % 8];
+        static const int8_t beat[8] = { 0, 0, 0, 1, 1, 1, 1, 0 };            // it breathes a little, so that it is seen
+        const int out = 4 + beat[plat_ms() / 90 % 8];
         frame(pixels, stride, w, h, v->x * w / game_w - out, v->y * h / game_h - out, (v->x + v->w) * w / game_w + out, (v->y + v->h) * h / game_h + out);
     } else if (v->what == VIEW_POINTER) {
         const Canvas c = { pixels, stride, w, h, 0 };

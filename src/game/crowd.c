@@ -18,7 +18,7 @@ typedef struct Thing Thing;                      // a building, or somebody
 typedef struct { float x, y, z; } At;
 struct Thing { const uintptr_t *functions; uint32_t a[10]; Thing *next; };
 _Static_assert(offsetof(Thing, next) == 44 || sizeof(void *) != 4, "the game's layout");
-enum { MOST = 1024, WHERE = 29, ROOM = 4 };       // WHERE: its function that tells where it stands
+enum { MOST = 1024, STANDS = 29, ROOM = 4 };       // STANDS: its function that tells where it stands
 static struct {
     Thing *it[MOST + ROOM];
     float x[MOST + ROOM], z[MOST + ROOM];
@@ -34,7 +34,7 @@ static void read_all(Thing *first) {
     g_all.n = 0;
     for (Thing *t = first; t && g_all.n < MOST; t = t->next) {
         At at = { 0, 0, 0 };
-        ((void (*)(const Thing *, At *))t->functions[WHERE])(t, &at);
+        ((void (*)(const Thing *, At *))t->functions[STANDS])(t, &at);
         g_all.it[g_all.n] = t;
         g_all.x[g_all.n] = at.x;
         g_all.z[g_all.n++] = at.z;

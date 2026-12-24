@@ -85,6 +85,7 @@ static bool put(const Task *t) {
 }
 static void *write_all(void *u) {
     (void)u;
+    plat_thread_is(THREAD_HELPS);
     for (;;) {
         pthread_mutex_lock(&g_lock);
         while (!g_first) pthread_cond_wait(&g_more, &g_lock);

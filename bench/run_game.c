@@ -189,6 +189,7 @@ int main(int argc, char **argv) {
         return wrong;
     }
     if (getenv("BENCH_CHECK_ORDER")) check_order(scorpio_base());
+    else if (getenv("BENCH_CHECK_ROADS")) check_road_maps();
     // The window of the daily tasks opens by itself in a late town
     if (getenv("BENCH_NO_DAILY")) so_hook_arm(scorpio_base() + 0xf5bb50, (void *)no_window);
 #ifdef WHERE

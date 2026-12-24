@@ -367,6 +367,7 @@ static void *thread_start(void *u) {
     Thread *t = u;
     pthread_setspecific(g_self_key, t);
     t->host = me();
+    plat_thread_is(THREAD_OF_THE_GAME);
     t->result = t->fn(t->arg);
     return NULL;
 }

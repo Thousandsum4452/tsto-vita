@@ -6,6 +6,7 @@
 #include <string.h>
 #include <strings.h>
 #include <zlib.h>
+#include "../../libs/libdeflate/libdeflate.h"
 
 #define READ_TIMEOUT_MS 60000
 #define MAX_BODY (64u * 1024 * 1024)
@@ -53,8 +54,29 @@ static bool rd_bytes(Reader *r, unsigned char *out, size_t n) {
 // The game gzips its bigger uploads (the town, above all). The answers in this folder want the message
 // itself, so a gzipped body is unpacked here. One that cannot be unpacked counts as empty: a damaged
 // town must not replace the one on the memory card.
+// Its last four bytes say how big it was. So there is just the memory it takes (a big town: 2.7 MB, when hardly any is left), and
+// all of it is unpacked in one go. Whatever doesn't look the way the game does it goes the long way below.
+static bool unpack_at_once(HttpRequest *q) {
+    enum { HEAD = 10, TAIL = 8 };
+    if (q->body_len <= HEAD + TAIL || q->body[3]) return false;              // (names and the like in the header)
+    uint32_t sum, size;
+    memcpy(&sum, q->body + q->body_len - TAIL, 4);
+    memcpy(&size, q->body + q->body_len - 4, 4);
+    if (!size || size > MAX_BODY) return false;
+    unsigned char *out = heap_take(size);
+    struct libdeflate_decompressor *d = out ? libdeflate_alloc_decompressor() : NULL;
+    const bool ok = d && libdeflate_deflate_decompress(d, q->body + HEAD, q->body_len - HEAD - TAIL, out, size, NULL) == LIBDEFLATE_SUCCESS &&
+                    crc32(crc32(0, NULL, 0), out, size) == sum;
+    if (d) libdeflate_free_decompressor(d);
+    if (!ok) { heap_give(out); return false; }
+    heap_give(q->body);
+    q->body = out;
+    q->body_len = size;
+    return true;
+}
 void http_unpack_body(HttpRequest *q) {
     if (q->body_len < 3 || q->body[0] != 0x1f || q->body[1] != 0x8b || q->body[2] != Z_DEFLATED) return;
+    if (unpack_at_once(q)) return;
     z_stream z;
     memset(&z, 0, sizeof z);
     size_t cap = q->body_len * 4 + 1024, len = 0;

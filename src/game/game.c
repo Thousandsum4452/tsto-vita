@@ -4,6 +4,7 @@
 // constructors need the JavaVM libNimble's JNI_OnLoad keeps; Untapped's notes, docs/BOOTING.md).
 // Starting: see game_start().
 #include "game.h"
+#include "ahead.h"
 #include "buildings.h"
 #include "checks.h"
 #include "donuts.h"
@@ -15,6 +16,7 @@
 #include "order.h"
 #include "../android/spare.h"
 #include "hud.h"
+#include "idle.h"
 #include "shapes.h"
 #include "signs.h"
 #include "unseen.h"
@@ -105,6 +107,8 @@ bool game_load(const GameSetup *s) {
     unseen_apply(mods[2]);
     steps_apply(mods[2]);
     pages_apply(mods[2]);
+    ahead_apply(mods[2]);
+    idle_apply(mods[2]);
     packed_apply(mods[2]);
     pictures_apply(mods[2]);
     sounds_apply(mods[2]);
@@ -266,6 +270,7 @@ bool game_goes_on(void) {
 }
 
 void game_frame(void) {
+    const uint64_t begun = plat_us();
     scripts_new_frame();
     values_new_frame();
     signatures_new_frame();
@@ -281,6 +286,7 @@ void game_frame(void) {
     if (video >= 0) jni_call_static(SCORPIO, "videoCompleteCallback", "(Z)V", NULL, video);
     jni_call_static(BRIDGE, "OGLESRender", "()V", NULL);
     jni_pop_frame();
+    pace_worked((uint32_t)(plat_us() - begun));
 }
 
 // Touch, as SimpsonsActivity.onTouch sends it: pointerPressed(x, y, id), pointerReleased(x, y, id) and

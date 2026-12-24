@@ -24,6 +24,7 @@ static const char g_guide[] =
     "  init-meta.txt       the game's start settings, taken from game.apk by the setup\n"
     "  app/                the game's own files (what it saves, the content unpacked)\n"
     "    packages.bin        what is unpacked, so a start need not check it all (made again if deleted)\n"
+    "    livearea/           the picture for the app's page on the home screen (made again if deleted)\n"
     "    ready.bin           what the game reads while it loads, so the next start is faster (made again if deleted)\n"
     "    shaders.bin         the game's shaders, made for the Vita (made again if deleted)\n"
     "  sdcard/             the game's \"SD card\" folder\n"

@@ -4,6 +4,7 @@
 #include "../src/content/index.h"
 #include "../src/content/pack.h"
 #include "../src/content/packages.h"
+#include "../src/content/moves.h"
 #include "../src/content/ready.h"
 #include "../src/android/bionic.h"
 #include "../src/core/log.h"
@@ -13,6 +14,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #include <zlib.h>
 
@@ -389,6 +391,86 @@ static void test_log(void) {
     log_close();
 }
 
+// How everybody moves (moves.c): collected from the packages by the first start, read by the next one, made anew when it is damaged or for others
+enum { MOVES = 300, MOVES_PACKAGES = 3 };
+static uint8_t g_zip[MOVES_PACKAGES][200000];
+static uint32_t g_zip_size[MOVES_PACKAGES], g_move_at[MOVES_PACKAGES][MOVES], g_move_size[MOVES_PACKAGES][MOVES];
+static void put_number(uint8_t **to, uint32_t v, int n) { while (n-- > 0) { *(*to)++ = (uint8_t)v; v >>= 8; } }
+static void zip_with_moves(int k) {
+    static uint8_t names[60000];
+    uint8_t *to = g_zip[k], *list = names;
+    unsigned seed = (unsigned)k + 1;
+    for (int i = 0; i < MOVES; i++) {
+        char name[60];
+        const uint32_t n = (uint32_t)snprintf(name, sizeof name, "somebody%d_%s", i, i % 4 ? "walk_image_1.rgb" : "walk.bcell"), extra = (uint32_t)i % 9, size = 100 + (uint32_t)rand_r(&seed) % 200, at = (uint32_t)(to - g_zip[k]);
+        put_number(&to, 0x04034b50, 4); put_number(&to, 0, 14); put_number(&to, size, 4); put_number(&to, size, 4); put_number(&to, n, 2); put_number(&to, extra, 2);
+        memcpy(to, name, n); to += n; put_number(&to, 0, (int)extra);
+        for (uint32_t j = 0; j < size; j++) *to++ = (uint8_t)rand_r(&seed);
+        g_move_at[k][i] = at;
+        g_move_size[k][i] = (uint32_t)(to - g_zip[k]) - at;
+        put_number(&list, 0x02014b50, 4); put_number(&list, 0, 16); put_number(&list, size, 4); put_number(&list, size, 4); put_number(&list, n, 2); put_number(&list, 0, 12); put_number(&list, at, 4);
+        memcpy(list, name, n); list += n;
+    }
+    const uint32_t from = (uint32_t)(to - g_zip[k]), size = (uint32_t)(list - names);
+    memcpy(to, names, size); to += size;
+    put_number(&to, 0x06054b50, 4); put_number(&to, 0, 4); put_number(&to, MOVES, 2); put_number(&to, MOVES, 2); put_number(&to, size, 4); put_number(&to, from, 4); put_number(&to, 0, 2);
+    g_zip_size[k] = (uint32_t)(to - g_zip[k]);
+}
+static bool moves_file(int i, RfPackage *p) {
+    if (i == 1) return false;                    // (not there)
+    p->id = 2000 + i;
+    p->size = g_zip_size[i];
+    snprintf(p->path, sizeof p->path, "%s/moves-%d", plat_data_dir(), i);
+    return true;
+}
+static int one_start(uint32_t content) {         // in a process of its own: 0 when all is right
+    const pid_t child = fork();
+    if (!child) {
+        uint8_t got[600];
+        int wrong = 0;
+        moves_start(content, MOVES_PACKAGES, moves_file);
+        for (int t = 0; t < 1000 && !moves_get(0, g_move_at[0][0], got, 1); t++) plat_sleep_ms(10);
+        for (int k = 0; k < MOVES_PACKAGES; k++) for (int i = 0; i < MOVES; i++) {
+            const bool have = k != 1 && i % 4 == 0;
+            const uint32_t n = g_move_size[k][i], at = g_move_at[k][i];
+            wrong += moves_get(k, at, got, n) != have || (have && memcmp(got, g_zip[k] + at, n));
+            wrong += moves_get(k, at + 26, got, 2) != have || (have && memcmp(got, g_zip[k] + at + 26, 2));
+            wrong += moves_get(k, at + 10, got, n) || moves_get(k, at + n, got, 1) != (k != 1 && i % 4 == 3 && i + 1 < MOVES);
+        }
+        _exit(wrong ? 1 : 0);
+    }
+    int status = 1;
+    waitpid(child, &status, 0);
+    return status;
+}
+static void test_moves(void) {
+    char path[300];
+    for (int k = 0; k < MOVES_PACKAGES; k++) {
+        RfPackage p;
+        zip_with_moves(k);
+        if (!moves_file(k, &p)) continue;
+        FILE *f = fopen(p.path, "wb");
+        fwrite(g_zip[k], 1, g_zip_size[k], f);
+        fclose(f);
+    }
+    snprintf(path, sizeof path, "%s/app", plat_data_dir());
+    mkdir(path, 0777);
+    snprintf(path, sizeof path, "%s/app/moves.bin", plat_data_dir());
+    remove(path);
+    struct stat a, b;
+    CHECK(one_start(77) == 0 && stat(path, &a) == 0);
+    CHECK(one_start(77) == 0 && stat(path, &b) == 0 && a.st_mtim.tv_nsec == b.st_mtim.tv_nsec && a.st_ino == b.st_ino);           // read, not made
+    CHECK(one_start(78) == 0 && stat(path, &b) == 0 && a.st_size == b.st_size);
+    FILE *f = fopen(path, "r+b");
+    fseek(f, a.st_size / 2, SEEK_SET);
+    const int was = fgetc(f);
+    fseek(f, a.st_size / 2, SEEK_SET);
+    fputc(was ^ 1, f);
+    fclose(f);
+    CHECK(one_start(78) == 0);
+    CHECK(truncate(path, a.st_size / 3) == 0 && one_start(78) == 0);
+}
+
 // What a loading reads is kept ready (ready.c): found again in pieces, written once the town is open, gone when the
 // content is another one or the game changes a package.
 static void test_ready(void) {
@@ -443,6 +525,7 @@ int main(void) {
     test_game_calls();
     test_throttle();
     test_log();
+    test_moves();
     test_ready();
     printf("packages: %d checks passed, %d failed\n", g_pass, g_fail);
     return g_fail != 0;

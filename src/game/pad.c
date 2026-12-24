@@ -764,6 +764,10 @@ PadView pad_view(void) {
         const Spot *s = numbered(hud_button_of(i));
         if (s) { v.sign[i].on = true; v.sign[i].button = pad_button(i ? DO_BUILD : DO_MOVE); v.sign[i].x = s->x + s->w - 9; v.sign[i].y = s->y + 7; }
     }
+    if (g_cross && hud_tasks_open()) {            // the row of tasks: this button puts it away
+        const Spot *s = named("TasksButton");
+        if (s) { v.sign[2].on = true; v.sign[2].button = pad_button(DO_BACK); v.sign[2].x = s->x + s->w - 6; v.sign[2].y = s->y + 7; }
+    }
     if (!g_pad.on) return v;
     const uint64_t ms = plat_ms();
     const bool lately = ms - g_pad.used < SHOWN_MS;
@@ -775,7 +779,10 @@ PadView pad_view(void) {
         v.y = (int)(g_collect.at.y + g_collect.at.h / 2) - 20;
     }
     else if (g_pad.part) {
-        const Area a = seen_of(&g_spots[g_pad.spot]);
+        const Spot *s = &g_spots[g_pad.spot], picture = spots_seen(s);
+        Area a = cut(all_of(&picture), (Area){ 0, 0, (float)g_w, (float)g_h });
+        if (s->in_list >= 0) a = cut(a, all_of(&g_spots[s->in_list]));
+        if (a.w < 6 || a.h < 6) a = seen_of(s);
         if (a.w >= 6 && a.h >= 6 && (lately || g_pad.place == WINDOW)) { v.what = VIEW_FRAME; v.x = (int)a.x; v.y = (int)a.y; v.w = (int)a.w; v.h = (int)a.h; }
     } else if (lately && (g_pad.place != HOLDING || g_pad.free)) { v.what = VIEW_POINTER; v.x = (int)g_pad.x; v.y = (int)g_pad.y; }
 

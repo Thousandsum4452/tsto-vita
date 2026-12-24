@@ -28,6 +28,7 @@ check touch src/game/touch.c                                                    
 check ui $(ls src/ui/*.c) src/game/buttons.c src/server/towns.c src/server/pb.c    # what the menus do and how they are drawn, the buttons
 check sound src/audio/sound_memory.c                                              # the sound library's own memory
 check java $(ls src/jni/*.c) src/server/content.c                                # the Java stand-ins
+check home src/setup/livearea.c src/setup/zip.c                                  # the picture on the home screen
 
 # The graphics: the real vitaGL on a stand-in for the Vita's chip. Needs a VitaSDK for its headers.
 if [ -f "${VITASDK:-/usr/local/vitasdk}/arm-vita-eabi/include/psp2/gxm.h" ]; then

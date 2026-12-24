@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { MOST = 32 };
+enum { MOST = 48 };
 static struct { char name[24], value[64]; } g_set[MOST];
 static int g_n;
 

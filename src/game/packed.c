@@ -1,6 +1,7 @@
 // The game's packed files, read by our own threads: sounds.c and pictures.c.
 #include "packed.h"
 #include "../android/bionic.h"
+#include "../android/readfile.h"
 #include "../../libs/libdeflate/libdeflate.h"
 
 _Static_assert((offsetof(PackedFile, open) == 28 && offsetof(PackedFile, package) == 96 && offsetof(PackedFile, entry) == 100 && offsetof(PackedFile, packed_at) == 108 &&
@@ -14,13 +15,28 @@ static void **g_zip_lock;                        // the game reads from one pack
 bool packed_is(const PackedFile *f) { return g_base && f && f->functions[DO_READ] == g_base + 0x12eb878u && f->open && f->entry && f->package && f->package->file; }
 const char *packed_text(uint32_t n) { return (**(const char *const *const *const *)(g_base + 0x1a45a8cu))[n]; }
 
-// The lock is only held for a piece at a time, so whoever else wants to read needn't wait for a big file
+// The package's file is read beside the game, which has one place for reading in each and a lock for all of them: so the frame doesn't wait until a thread
+// has its picture from the card, and the other way round
+typedef struct { uint32_t a[8]; const char *path; } CardFile;
+_Static_assert(offsetof(CardFile, path) == 32, "the game's layout");
+static bool package_of(const GameFile *zip, RfPackage *package) {
+    const char *path = ((const CardFile *)(const void *)zip)->path;
+    char host[512];
+    if (!path || *path != '/' || !g_known_files.open) return false;
+    bionic_path(path, host, sizeof host);
+    FILE *f = g_known_files.open(host);          // (nothing is opened on the card for that)
+    const bool ok = rf_package(f, package);
+    if (f) rf_close(f);
+    return ok;
+}
 static bool read_packed(const PackedFile *f, uint8_t *to) {
     enum { STEP = 64 << 10 };
     const ZipEntry *e = f->entry;
     GameFile *zip = f->package->file;
+    RfPackage package;
+    if (package_of(zip, &package)) return rf_read_package(&package, e->offset, to, e->packed_size, true);
     bool ok = true;
-    for (uint32_t at = 0; ok && at < e->packed_size; ) {
+    for (uint32_t at = 0; ok && at < e->packed_size; ) {                      // (the lock is only held for a piece at a time)
         const uint32_t n = e->packed_size - at < STEP ? e->packed_size - at : STEP;
         g_lock(*g_zip_lock);
         ((void (*)(void *, uint32_t))zip->functions[DO_SEEK])(zip, e->offset + at);

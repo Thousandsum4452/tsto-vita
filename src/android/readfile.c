@@ -150,8 +150,89 @@ int rf_close(FILE *f) {
     return 0;
 }
 
+// ---- the card ----------------------------------------------------------------------------------------------------
+// The game keeps the files of 50 packages open. People and buildings from more of them than that stand side by side in a late town, and then it closes and
+// opens them all the time, 3 to 10 ms each. So a package's file that was opened stays open here, whatever the game does with its own.
+enum { KEPT_OPEN = 96, PACKAGES = 4096 };
+static struct { int id, h, users; uint32_t used_at; } g_open[KEPT_OPEN];     // `users` read from it just now
+static int g_opens, g_most_open = KEPT_OPEN;     // the first so many are in use. (Fewer, when the console doesn't give that many)
+static uint32_t g_open_clock;
+static pthread_mutex_t g_open_lock = PTHREAD_MUTEX_INITIALIZER;
+static bool g_changes[PACKAGES];                 // packages whose file is being changed: always from the card, and closed after that
+
+static void drop_open(int k) { plat_close(g_open[k].h); g_open[k] = g_open[--g_opens]; }
+static int find_open(int id) {
+    for (int k = 0; k < g_opens; k++) if (g_open[k].id == id) return k;
+    return -1;
+}
+static int oldest_open(void) {                   // that nobody reads from, or -1
+    int oldest = -1;
+    for (int k = 0; k < g_opens; k++) if (!g_open[k].users && (oldest < 0 || g_open[k].used_at < g_open[oldest].used_at)) oldest = k;
+    return oldest;
+}
+static int package_open(int id, const char *path) {                          // to be given back with package_done()
+    pthread_mutex_lock(&g_open_lock);
+    int k = find_open(id), h = -1;
+    if (k < 0) {
+        pthread_mutex_unlock(&g_open_lock);      // (opening takes a while, and others needn't wait for it)
+        h = card_open(path);
+        pthread_mutex_lock(&g_open_lock);
+        if (h < 0 && g_opens > 8) {              // too many are open, maybe: with fewer, and once more
+            g_most_open = g_opens / 2;
+            for (int old; g_opens > g_most_open && (old = oldest_open()) >= 0; ) drop_open(old);
+            h = card_open(path);
+        }
+        k = find_open(id);                       // (somebody else was as fast)
+        if (k >= 0) { if (h >= 0) plat_close(h); }
+        else if (h >= 0) {
+            if (g_opens >= g_most_open && (k = oldest_open()) >= 0) drop_open(k);
+            if (g_opens < KEPT_OPEN && !g_changes[id]) { k = g_opens++; g_open[k].id = id; g_open[k].h = h; g_open[k].users = 0; }
+            else k = -1;
+        }
+    }
+    if (k >= 0) { h = g_open[k].h; g_open[k].users++; g_open[k].used_at = ++g_open_clock; }
+    pthread_mutex_unlock(&g_open_lock);
+    return h;
+}
+static void package_done(int id, int h) {
+    pthread_mutex_lock(&g_open_lock);
+    const int k = find_open(id);
+    if (k >= 0 && g_open[k].h == h) {
+        if (--g_open[k].users == 0 && g_changes[id]) drop_open(k);
+    } else if (h >= 0) plat_close(h);            // (one that found no place)
+    pthread_mutex_unlock(&g_open_lock);
+}
+
+static size_t read_card(int h, const char *path, uint32_t at, uint8_t *dst, size_t n, bool *error) {
+    size_t got = 0;
+    uint64_t t0 = plat_us();
+    while (got < n) {
+        int k = plat_read_at(h, dst + got, n - got, (int64_t)at + (int64_t)got);
+        if (k < 0) { *error = true; LOGW("file", "reading from the memory card failed (%s)", path ? path : "?"); }
+        if (k <= 0) break;
+        got += (size_t)k;
+    }
+    COUNT(reads, 1);
+    COUNT(read_us, plat_us() - t0);
+    COUNT(read_bytes_kb, (got + 512) >> 10);
+    work_end(WORK_FILES, t0, got);
+    if (path) work_file(path);
+    return got;
+}
+static size_t from_package(int id, const char *path, uint32_t at, uint8_t *dst, size_t n, bool *error) {
+    const int h = package_open(id, path);
+    if (h < 0) {
+        if (g_known_files.open_failed) g_known_files.open_failed(path);
+        *error = true;
+        return 0;
+    }
+    const size_t got = read_card(h, path, at, dst, n, error);
+    package_done(id, h);
+    return got;
+}
 // n bytes from the card, or fewer at the end of the file or after an error
 static size_t from_card(ReadFile *r, uint32_t at, uint8_t *dst, size_t n) {
+    if (r->id >= 0 && r->id < PACKAGES && r->path) return from_package(r->id, r->path, at, dst, n, &r->error);
     if (r->h < 0) {
         pthread_mutex_lock(&g_files_lock);
         if (r->h < 0 && r->path) r->h = card_open(r->path);
@@ -162,20 +243,7 @@ static size_t from_card(ReadFile *r, uint32_t at, uint8_t *dst, size_t n) {
             return 0;
         }
     }
-    size_t got = 0;
-    uint64_t t0 = plat_us();
-    while (got < n) {
-        int k = plat_read_at(r->h, dst + got, n - got, (int64_t)at + (int64_t)got);
-        if (k < 0) { r->error = true; LOGW("file", "reading from the memory card failed (%s)", r->path ? r->path : "?"); }
-        if (k <= 0) break;
-        got += (size_t)k;
-    }
-    COUNT(reads, 1);
-    COUNT(read_us, plat_us() - t0);
-    COUNT(read_bytes_kb, (got + 512) >> 10);
-    work_end(WORK_FILES, t0, got);
-    if (r->path) work_file(r->path);
-    return got;
+    return read_card(r->h, r->path, at, dst, n, &r->error);
 }
 
 // A small piece, through a window
@@ -219,7 +287,7 @@ static size_t from_window(ReadFile *r, uint32_t at, uint8_t *dst, size_t n) {
 // packages, 5 to 10 ms for every one of them, and the same ones again a little later. So what was read stays here.
 // (0.2.9 to 0.3.5 kept whole files of up to 512 KB, 4 MB in all. Where a place needed more packages than went in there, each threw out the
 // next one: 330 KB were read for a picture of 5, 5 MB a second, for as long as one stayed.)
-enum { PIECE = 16 * 1024, PIECES = 512, AT_ONCE = 16, FEWEST = 12 * AT_ONCE, AHEAD = 4, ROWS = 1024, SPARE_LEFT = 14 << 20 };
+enum { PIECE = 16 * 1024, PIECES = 512, AT_ONCE = 16, FEWEST = 12 * AT_ONCE, AHEAD = 4, AT_MOST = 10, ROWS = 1024, SPARE_LEFT = 14 << 20 };
 typedef struct { uint8_t *data; uint32_t number, size, used_at; int id; int16_t next; } Piece;             // id -1: empty
 static Piece g_piece[PIECES];
 static int g_pieces;                             // so many have memory; it comes for AT_ONCE of them together
@@ -227,7 +295,7 @@ static int16_t g_row[ROWS];                      // where to look for a piece: 1
 static uint32_t g_piece_clock;
 static pthread_mutex_t g_piece_lock = PTHREAD_MUTEX_INITIALIZER;
 static volatile bool g_in_play;
-static bool g_changes[4096];                      // packages whose file is being changed: always from the card
+static struct { pthread_mutex_t lock; uint8_t data[AT_MOST * PIECE]; } g_buffer[2] = { { .lock = PTHREAD_MUTEX_INITIALIZER }, { .lock = PTHREAD_MUTEX_INITIALIZER } };       // one for the thread that draws, one for all others
 
 static unsigned row_of(int id, uint32_t number) { return ((uint32_t)id * 2654435761u ^ number * 40503u) % ROWS; }
 static int find_piece(int id, uint32_t number) {
@@ -262,8 +330,14 @@ static int place_for_piece(void) {               // an empty one, or the one tha
 
 void rf_in_play(void) { g_in_play = true; spare_when_empty(rf_give_way); }
 void rf_forget(int id) {
+    if (id >= 0 && id < PACKAGES) {
+        pthread_mutex_lock(&g_open_lock);
+        g_changes[id] = true;
+        const int k = find_open(id);
+        if (k >= 0 && !g_open[k].users) drop_open(k);
+        pthread_mutex_unlock(&g_open_lock);
+    }
     pthread_mutex_lock(&g_piece_lock);
-    if (id >= 0 && id < 4096) g_changes[id] = true;
     for (int i = 0; i < g_pieces; i++) if (g_piece[i].id == id) empty_piece(i);
     pthread_mutex_unlock(&g_piece_lock);
 }
@@ -276,44 +350,71 @@ bool rf_give_way(void) {                         // (asked by who found no memor
     return some;
 }
 
-// n bytes out of the pieces; those that aren't there are read, up to AHEAD together: as many as are wanted, or more when the reading
-// goes on where the last piece ended. false: from the card then
-static bool from_pieces(ReadFile *r, uint32_t at, uint8_t *dst, size_t n) {
-    static uint8_t buffer[AHEAD * PIECE];
-    if (!g_in_play || r->id < 0 || r->id >= 4096 || n > 16 * PIECE) return false;
-    pthread_mutex_lock(&g_piece_lock);
-    bool ok = !g_changes[r->id];
-    const uint32_t last = (at + (uint32_t)n - 1) / PIECE, end = (r->size - 1) / PIECE;                     // (n is not 0, and all of it is in the file)
-    for (uint32_t p = at / PIECE; ok && p <= last; p++) {
-        int k = find_piece(r->id, p);
-        if (k < 0) {
-            uint32_t most = last - p + 1, count = 1;
-            if (p && find_piece(r->id, p - 1) >= 0) most = AHEAD;
-            while (count < most && count < AHEAD && p + count <= end && find_piece(r->id, p + count) < 0) count++;
-            const uint32_t from = p * PIECE, size = r->size - from < count * PIECE ? r->size - from : count * PIECE;
-            ok = from_card(r, from, buffer, size) == size;
-            for (uint32_t i = count; ok && i-- > 0; ) {                      // (the first one last: it is the one that is used now)
-                k = place_for_piece();
-                if (k < 0) { ok = false; break; }
-                Piece *x = &g_piece[k];
-                const unsigned row = row_of(r->id, p + i);
-                x->id = r->id;
-                x->number = p + i;
-                x->size = size - i * PIECE < PIECE ? size - i * PIECE : PIECE;
-                x->used_at = ++g_piece_clock;
-                x->next = g_row[row];
-                g_row[row] = (int16_t)(k + 1);
-                memcpy(x->data, buffer + i * PIECE, x->size);
-            }
-            if (!ok) break;
+static void keep_piece(int id, uint32_t number, const uint8_t *data, uint32_t size) {        // (under the lock)
+    const int k = find_piece(id, number) < 0 ? place_for_piece() : -1;
+    if (k < 0) return;
+    Piece *x = &g_piece[k];
+    const unsigned row = row_of(id, number);
+    x->id = id;
+    x->number = number;
+    x->size = size;
+    x->used_at = ++g_piece_clock;
+    x->next = g_row[row];
+    g_row[row] = (int16_t)(k + 1);
+    memcpy(x->data, data, size);
+}
+// n bytes out of the pieces; those that aren't there are read, up to AT_MOST together (a whole picture of 256x256; each time costs 3 ms): as many as are wanted, or AHEAD when the reading
+// goes on where the last piece ended. false: from the card then.
+// (While one thread waits for the card, the others find what is there: the lock is only held to copy)
+static bool from_pieces(int id, const char *path, uint32_t whole, uint32_t at, uint8_t *dst, size_t n) {
+    if (!g_in_play || id < 0 || id >= PACKAGES || !path || n > 16 * PIECE || !n || at >= whole || n > whole - at) return false;
+    const uint32_t last = (at + (uint32_t)n - 1) / PIECE, end = (whole - 1) / PIECE;
+    bool ok = !g_changes[id];
+    for (uint32_t p = at / PIECE; ok && p <= last; ) {
+        const uint32_t begin = p * PIECE, a = at > begin ? at - begin : 0;
+        pthread_mutex_lock(&g_piece_lock);
+        const int k = find_piece(id, p);
+        if (k >= 0) {
+            Piece *x = &g_piece[k];
+            const uint32_t b = at + (uint32_t)n - begin < x->size ? at + (uint32_t)n - begin : x->size;
+            x->used_at = ++g_piece_clock;
+            memcpy(dst + (begin + a - at), x->data + a, b - a);
+            pthread_mutex_unlock(&g_piece_lock);
+            p++;
+            continue;
         }
-        Piece *x = &g_piece[k];
-        const uint32_t begin = p * PIECE, a = at > begin ? at - begin : 0, b = at + (uint32_t)n - begin < x->size ? at + (uint32_t)n - begin : x->size;
-        x->used_at = ++g_piece_clock;
-        memcpy(dst + (begin + a - at), x->data + a, b - a);
+        uint32_t most = last - p + 1, count = 1;
+        if (most < AHEAD && p && find_piece(id, p - 1) >= 0) most = AHEAD;
+        while (count < most && count < AT_MOST && p + count <= end && find_piece(id, p + count) < 0) count++;
+        pthread_mutex_unlock(&g_piece_lock);
+        const uint32_t size = whole - begin < count * PIECE ? whole - begin : count * PIECE;
+        const int mine = work_is_main_thread() ? 0 : 1;
+        uint8_t *data = g_buffer[mine].data;
+        pthread_mutex_lock(&g_buffer[mine].lock);
+        ok = from_package(id, path, begin, data, size, &(bool){ false }) == size;
+        if (ok) {
+            pthread_mutex_lock(&g_piece_lock);
+            for (uint32_t i = count; i-- > 0; ) keep_piece(id, p + i, data + i * PIECE, size - i * PIECE < PIECE ? size - i * PIECE : PIECE);          // (the first one last: it is the one that is used now)
+            pthread_mutex_unlock(&g_piece_lock);
+            const uint32_t b = at + (uint32_t)n - begin < size ? at + (uint32_t)n - begin : size;
+            memcpy(dst + (begin + a - at), data + a, b - a);
+            p += count;
+        }
+        pthread_mutex_unlock(&g_buffer[mine].lock);
     }
-    pthread_mutex_unlock(&g_piece_lock);
     return ok;
+}
+
+bool rf_package(const FILE *f, RfPackage *p) {
+    if (!f || !rf_is(f) || rf(f)->id < 0 || rf(f)->id >= PACKAGES || !rf(f)->path || rf(f)->memory) return false;
+    p->id = rf(f)->id;
+    p->size = rf(f)->size;
+    return (size_t)snprintf(p->path, sizeof p->path, "%s", rf(f)->path) < sizeof p->path;
+}
+bool rf_read_package(const RfPackage *p, uint32_t at, void *to, size_t n, bool keep) {
+    if (at > p->size || n > p->size - at) return false;
+    if (g_known_files.ready && g_known_files.ready(p->id, at, to, n)) { COUNT(ready_bytes, n); return true; }
+    return (keep && from_pieces(p->id, p->path, p->size, at, to, n)) || from_package(p->id, p->path, at, to, n, &(bool){ false }) == n;
 }
 
 size_t rf_read(FILE *f, void *to, size_t n) {
@@ -327,7 +428,7 @@ size_t rf_read(FILE *f, void *to, size_t n) {
     size_t got;
     if (r->memory) { memcpy(dst + done, r->memory + r->at, want); got = want; }
     else if (r->id >= 0 && g_known_files.ready && g_known_files.ready(r->id, r->at, dst + done, want)) { COUNT(ready_bytes, want); got = want; }
-    else if (from_pieces(r, r->at, dst + done, want)) got = want;
+    else if (from_pieces(r->id, r->path, r->size, r->at, dst + done, want)) got = want;
     else {
         got = want >= BIG ? from_card(r, r->at, dst + done, want) : from_window(r, r->at, dst + done, want);
         if (got && r->id >= 0 && g_known_files.was_read) g_known_files.was_read(r->id, r->at, dst + done, got);

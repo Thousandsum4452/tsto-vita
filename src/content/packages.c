@@ -3,6 +3,7 @@
 #include "index.h"
 #include "pack.h"
 #include "ready.h"
+#include "moves.h"
 #include "../android/bionic.h"
 #include "../android/readfile.h"
 #include "../core/log.h"
@@ -445,6 +446,19 @@ static void known_changed(const char *host) {
     LOGW("content", "the game changes %s itself", g_pkg[i].rel);
     drop_store();
     ready_drop();
+    moves_drop();
+}
+static bool known_piece(int id, uint32_t at, void *to, size_t n) { return ready_get(id, at, to, n) || moves_get(id, at, to, n); }
+static bool file_of(int i, RfPackage *p) {
+    if (i < 0 || i >= g_n || !usable(i)) return false;
+    p->id = i;
+    p->size = g_pkg[i].size1;
+    game_path(p->path, sizeof p->path, g_pkg[i].rel, "1");
+    return true;
+}
+void packages_in_play(void) {
+    ready_loaded();
+    if (g_n) moves_start(g_crc, g_n, file_of);
 }
 
 static void known_open_failed(const char *host) {
@@ -583,7 +597,7 @@ void packages_prepare(PackagesProgress cb, void *user, PackagesResult *r) {
     memset(r, 0, sizeof *r);
     forget_all();
     g_main_thread = plat_thread_id();
-    g_known_files = (KnownFiles){ known_stat, known_next, known_open, known_open_failed, known_changed, ready_get, ready_add };
+    g_known_files = (KnownFiles){ known_stat, known_next, known_open, known_open_failed, known_changed, known_piece, ready_add };
     uint64_t t0 = plat_ms();
     GameIndex ix;
     if (!find_index(&ix)) { LOGW("content", "no content index on the memory card: dlc/DLCIndex.zip or the 4.69 index it names isn't there"); return; }

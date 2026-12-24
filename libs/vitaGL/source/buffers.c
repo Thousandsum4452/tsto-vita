@@ -428,6 +428,7 @@ inline void glNamedBufferData(GLuint buffer, GLsizei size, const void *data, GLe
 #if defined(HAVE_SCRATCH_MEMORY) && !defined(DISABLE_CIRCULAR_POOL)
 	GLboolean was_scratch = gpu_buf->scratch;
 #endif
+	void *(*const had_func)(size_t) = gpu_buf->alloc_func; // TSTO (see below)
 	switch (usage) {
 	case GL_STREAM_DRAW:
 	case GL_STREAM_COPY:
@@ -451,6 +452,36 @@ inline void glNamedBufferData(GLuint buffer, GLsizei size, const void *data, GLe
 #endif
 		gpu_buf->alloc_func = gpu_alloc_mapped_for_gpu;
 		break;
+	}
+
+	// TSTO: a buffer that is made again as large as it was keeps its content when there is no data. By the book the content may be anything then, but the
+	// drivers the game was made for keep it, and it relies on that: it asks for a shape's corners like this and writes only some of them (or none).
+	// Without, the block went back to its pool and came again, with the pool's own notes in its first 24 bytes: a corner at the end of the world.
+	const GLboolean in_use = gpu_buf->last_frame != OBJ_NOT_USED && (vgl_framecount - gpu_buf->last_frame <= FRAME_PURGE_FREQ);
+	GLboolean same = gpu_buf->ptr && gpu_buf->size == size && gpu_buf->alloc_func == had_func;
+#if defined(HAVE_SCRATCH_MEMORY) && !defined(DISABLE_CIRCULAR_POOL)
+	same = same && !was_scratch && !gpu_buf->scratch;
+#endif
+	if (same && !in_use) { // (nothing to give back and to take either)
+		if (data)
+			vgl_fast_memcpy(gpu_buf->ptr, data, size);
+		gpu_buf->last_frame = OBJ_NOT_USED;
+		return;
+	}
+	if (same && !data) { // the graphics chip still reads it: a new one with the same content
+		void *ptr = gpu_buf->alloc_func(size);
+#ifndef SKIP_ERROR_HANDLING
+		if (!ptr) {
+			SET_GL_ERROR(GL_OUT_OF_MEMORY)
+		}
+#endif
+		if (ptr) {
+			vgl_fast_memcpy(ptr, gpu_buf->ptr, size);
+			mark_as_dirty(gpu_buf->ptr);
+			gpu_buf->ptr = ptr;
+			gpu_buf->last_frame = OBJ_NOT_USED;
+		}
+		return;
 	}
 
 	// Marking previous content for deletion or deleting it straight if unused

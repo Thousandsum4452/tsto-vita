@@ -17,6 +17,7 @@ void spots_apply(const SoModule *scorpio);
 bool spots_known(void);                          // the library is the one this was written for
 struct Part;
 Spot spots_of(struct Part *part);                // where one part is, whether it can be seen or not
+Spot spots_seen(const Spot *button);             // where its pictures are: what a finger can hit is often much larger
 int spots_find(Spot *out, int most);
 uint32_t spots_number(const char *name);         // the game's number for a name; the text must stay where it is
 const char *spots_name(const Spot *s);           // for the log: also buttons without a name may show one here

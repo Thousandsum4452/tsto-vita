@@ -4,11 +4,14 @@
 // a big town that is a few in every frame, and after a jump to a quest a hundred at once: a second in which nothing moves. Reading and unpacking are done by a thread here,
 // and the frame only gives what is there to the graphics, for a few milliseconds. Until then the building isn't drawn, as it wasn't in the
 // frames before; mostly it is still outside the picture. Where somebody is seen already (people walk, a fountain runs: each step is a picture of
-// its own) the next picture is needed at once, and is read as before.
+// its own) the thread reads the next one ahead, and the one before stays until it is there (ahead.c).
 //
 // The game has a place for a picture before it reads it (pages.c). So all it has to know is that there is nothing in that place yet (look_up).
 // And before it has the place it opens the file to see how big the picture is (size_of). The thread does that as well: until it knows, the
 // building didn't ask. By then the picture is there too.
+//
+// What is nearest is read first, and how near something is changes while it waits. When a hundred and sixty are waiting the farthest has to ask again;
+// nobody reads in the frame because the thread has too much to do. (Up to 0.4.0 the game did, 150 in half a minute of moving over a big town.)
 #include "pictures.h"
 #include "packed.h"
 #include "../android/bionic.h"
@@ -30,11 +33,13 @@ _Static_assert((offsetof(Pages, places) == 1612 && offsetof(Pages, files) == 162
 typedef struct { uint16_t kind[2], w, h; uint8_t pixels[]; } PictureFile;
 typedef struct { uint8_t a[28]; const Pages *of_size[8]; Files *files; } AllPages;
 _Static_assert(offsetof(AllPages, files) == 60 || sizeof(void *) != 4, "the game's layout");
-typedef struct { float distance; uint32_t a, part; uint32_t b[2]; } Wanted;  // part 2: it begins somewhere in the file
+typedef struct { float distance; int size; uint32_t kind, from; uint8_t is_part, b[3]; } Wanted;                                       // kind 2 and is_part: it begins at `from` in the file
+static bool is_whole_file(const Wanted *w) { return w->kind != 2 || !w->is_part; }
 
-enum { MOST = 160, LATERS = 256, SIZES = 2048, PATIENCE = 90, BUFFERS = 6, BUFFER = 256 * 256 * 2 + 16, MOST_BYTES = 1 << 20, MOST_THERE = 16, UPLOAD_US = 9000, STACK = 128 << 10 };
+enum { MOST = 160, LATERS = 512, SIZES = 2048, PATIENCE = 90, PATIENCE_WAITS = 60, BUFFERS = 6, BUFFER = 256 * 256 * 2 + 16, MOST_BYTES = 1 << 20, MOST_THERE = 3 << 20, SMALL = 16 << 10, UPLOAD_US = 9000, STACK = 128 << 10 };
 typedef enum { NONE, WAITS, IS_READ, THERE, FAILED, UNWANTED } State;         // UNWANTED: the thread is at it, and nobody wants it any more
-typedef struct { State state; Files *files; Pages *of; uint32_t place; Name name; Wanted wanted; uint8_t *data; uint32_t size; unsigned since; } Picture;      // of: NULL while only its size is asked for
+typedef struct { State state; Files *files; Pages *of; uint32_t place; Name name; Wanted wanted; uint8_t *data; uint32_t size; unsigned since; uint32_t asked; } Picture;      // of: NULL while only its size is asked for
+#define A_STEP 2.5e5f                            // the next step of whoever moves: after buildings up to 500 away (the distance is squared; outside the picture it is over a million)
 static Picture g_picture[MOST];
 static int g_waiting;                            // so many places have nothing in them yet
 static int g_early;                              // so many are read before they have a place
@@ -42,12 +47,13 @@ static struct { Name name; uint16_t w, h; } g_size[SIZES];                    //
 static unsigned g_frame;
 static uint8_t *g_buffer[BUFFERS];               // most are of one size
 static bool g_buffer_used[BUFFERS];
-static Name g_later[LATERS];
+static struct { Name name; float distance; } g_later[LATERS];
 static int g_laters;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_work = PTHREAD_COND_INITIALIZER;
 static bool g_runs;
 static PicturesRead g_count;
+static unsigned g_missing, g_missing_frames;     // (only the frame counts these)
 
 static void (*g_load)(Pages *p, const Name *name, uint32_t place, const Wanted *wanted);
 static int (*g_decode)(Pages *p, const Name *name, const Wanted *wanted, int size[2]);
@@ -60,17 +66,19 @@ static Decoded *g_decoded;
 
 static uint32_t bytes_of(const Pages *p, int w, int h) { return (uint32_t)w * (uint32_t)h * (p->type == 0x1401 ? 4 : 2); }          // (0x1401: a byte for each colour)
 static bool is_same(const Name *a, const Name *b) { return a->a[1] == b->a[1] && a->a[0] == b->a[0] && a->a[2] == b->a[2]; }
-void pictures_later(const void *name) {
-    if (g_laters < LATERS) memcpy(&g_later[g_laters++], name, sizeof(Name));
+void pictures_later(const void *name, float distance) {
+    if (g_laters == LATERS) return;
+    memcpy(&g_later[g_laters].name, name, sizeof(Name));
+    g_later[g_laters++].distance = distance;
 }
-static bool can_be_later(const Name *name) {
-    for (int i = 0; i < g_laters; i++) if (is_same(&g_later[i], name)) return true;
-    return false;
+static const float *can_be_later(const Name *name) {                          // how far away it is, or NULL
+    for (int i = 0; i < g_laters; i++) if (is_same(&g_later[i].name, name)) return &g_later[i].distance;
+    return NULL;
 }
 
 // ---- memory for them (under the lock) ------------------------------------------------------------------------------------------
 static uint8_t *take(uint32_t n) {
-    for (int i = 0; n <= BUFFER && i < BUFFERS; i++) {
+    for (int i = 0; n > SMALL && n <= BUFFER && i < BUFFERS; i++) {
         if (g_buffer_used[i] || (!g_buffer[i] && !(g_buffer[i] = heap_take(BUFFER)))) continue;
         g_buffer_used[i] = true;
         return g_buffer[i];
@@ -85,14 +93,15 @@ static void give(uint8_t *data) {
 // ---- the thread ----------------------------------------------------------------------------------------------------------------
 static void *read_pictures(void *unused) {
     (void)unused;
+    plat_thread_is(THREAD_HELPS);
     pthread_mutex_lock(&g_lock);
     for (;;) {
         Picture *p = NULL;
-        int there = 0;
+        uint32_t there = 0;                      // so much was read and isn't with the graphics yet
         for (int i = 0; i < MOST; i++) {
             Picture *q = &g_picture[i];
-            there += q->state == THERE;
-            if (q->state == WAITS && (!p || (q->of && !p->of) || (!q->of == !p->of && q->wanted.distance < p->wanted.distance))) p = q;             // (the nearest first)
+            there += q->state == THERE ? q->size : 0;
+            if (q->state == WAITS && (!p || q->wanted.distance < p->wanted.distance || (q->wanted.distance <= p->wanted.distance && q->asked - p->asked > UINT32_MAX / 2))) p = q;          // (the nearest first, then whoever asked first)
         }
         if (!p || there >= MOST_THERE) { pthread_cond_wait(&g_work, &g_lock); continue; }
         p->state = IS_READ;
@@ -139,14 +148,19 @@ static void forget(Picture *p) {                 // (under the lock)
     }
 }
 static bool is_wanted(const Picture *p) { return p->state != NONE && p->state != UNWANTED; }
-static Picture *new_picture(Files *files, const Name *name) {                 // (under the lock)
-    for (int i = 0; i < MOST; i++) {
-        if (g_picture[i].state != NONE) continue;
-        g_picture[i] = (Picture){ .state = WAITS, .files = files, .name = *name, .since = g_frame };
-        pthread_cond_signal(&g_work);
-        return &g_picture[i];
+static Picture *new_picture(Files *files, const Name *name, float distance) {                      // (under the lock)
+    Picture *p = NULL, *farthest = NULL;
+    for (int i = 0; i < MOST && !p; i++) {
+        Picture *q = &g_picture[i];
+        if (q->state == NONE) p = q;
+        else if (q->state == WAITS && !q->of && q->wanted.distance > distance && (!farthest || q->wanted.distance > farthest->wanted.distance)) farthest = q;
     }
-    return NULL;
+    if (!p && farthest) forget(p = farthest);    // (whoever wanted that one asks again)
+    if (!p) return NULL;
+    static uint32_t asked;
+    *p = (Picture){ .state = WAITS, .files = files, .name = *name, .since = g_frame, .asked = ++asked, .wanted.distance = distance };
+    pthread_cond_signal(&g_work);
+    return p;
 }
 
 // ---- into the page -------------------------------------------------------------------------------------------------------------
@@ -191,8 +205,8 @@ static bool is_right(const Pages *p, const PictureFile *f, uint32_t size) {
 }
 // false: it isn't one for the thread
 static bool read_later(Pages *p, const Name *name, uint32_t place, const Wanted *wanted) {
-    if (wanted->part == 2 || !can_be_later(name) || !reader_runs()) return false;
-    Picture *q = new_picture(p->files, name);
+    if (!is_whole_file(wanted) || !can_be_later(name) || !reader_runs()) return false;
+    Picture *q = new_picture(p->files, name, wanted->distance);
     if (!q) return false;
     q->of = p;
     q->place = place;
@@ -200,25 +214,42 @@ static bool read_later(Pages *p, const Name *name, uint32_t place, const Wanted 
     g_waiting++;
     return true;
 }
+static uint32_t g_upload_us;                     // so much of this frame went into giving pictures to the graphics
+static void load_picture(Pages *p, const Picture *one) {
+    const uint64_t begun = plat_us();
+    const PictureFile *data = (const PictureFile *)(const void *)one->data;
+    load_now(p, &one->name, one->place, &one->wanted, one->state == THERE && is_right(p, data, one->size) ? data : NULL);
+    g_upload_us += (uint32_t)(plat_us() - begun);
+}
 static void load(Pages *p, const Name *name, uint32_t place, const Wanted *wanted) {
     if (g_waiting || g_early || g_laters) {
         bool later = false;
+        Picture now = { 0 };
         pthread_mutex_lock(&g_lock);
         for (int i = 0; i < MOST; i++) {
             Picture *q = &g_picture[i];
             if (!is_wanted(q)) continue;
             const bool is_it = is_same(&q->name, name);
-            if (is_it && !q->of && wanted->part != 2) {                       // it is on its way, or there: now it has a place
+            if (is_it && !q->of && is_whole_file(wanted)) {                    // it is on its way, or there: now it has a place
                 q->of = p;
                 q->place = place;
                 q->wanted = *wanted;
                 g_early--;
+                if (q->state == THERE && (q->size <= SMALL || g_upload_us < UPLOAD_US)) { now = *q; memset(q, 0, sizeof *q); continue; }
                 g_waiting++;
                 later = true;
             } else if (q->of == p && (is_it || q->place == place)) forget(q);  // whatever was to go there isn't any more
         }
-        if (!later) later = read_later(p, name, place, wanted);
+        if (!later && !now.data) later = read_later(p, name, place, wanted);
         pthread_mutex_unlock(&g_lock);
+        if (now.data) {
+            load_picture(p, &now);
+            pthread_mutex_lock(&g_lock);
+            give(now.data);
+            pthread_cond_signal(&g_work);
+            pthread_mutex_unlock(&g_lock);
+            return;
+        }
         if (later) return;
     }
     g_count.at_once++;
@@ -232,7 +263,7 @@ static int size_for(const AllPages *all, int w, int h) {                      //
     return -1;
 }
 static int size_of(const AllPages *all, const Name *name, uint32_t kind, uint32_t from, uint32_t part) {
-    if (kind == 2 && part) return g_size_of(all, name, kind, from, part);
+    if (kind == 2 && (part & 0xff)) return g_size_of(all, name, kind, from, part);
     const unsigned at = size_at(name);
     if (g_size[at].w && is_same(&g_size[at].name, name)) return size_for(all, g_size[at].w, g_size[at].h);
     if (!can_be_later(name) && !g_early) return g_size_of(all, name, kind, from, part);
@@ -241,7 +272,12 @@ static int size_of(const AllPages *all, const Name *name, uint32_t kind, uint32_
     pthread_mutex_lock(&g_lock);
     Picture *q = NULL;
     for (int i = 0; i < MOST && !q; i++) if (is_wanted(&g_picture[i]) && is_same(&g_picture[i].name, name)) q = &g_picture[i];
-    if (!q && can_be_later(name) && reader_runs() && new_picture(all->files, name)) g_early++;
+    const float *distance = can_be_later(name);
+    if (q && !q->of && distance) {               // (the map moves on: what was far away may be the next by now)
+        q->wanted.distance = *distance;
+        q->since = g_frame;
+    }
+    if (!q && distance && reader_runs()) { if (new_picture(all->files, name, *distance)) g_early++; }          // (when there is no room for it: another time)
     else if (!q) failed = true;
     else if (q->state == THERE) {
         const PictureFile *f = (const PictureFile *)(const void *)q->data;
@@ -259,9 +295,32 @@ static int size_of(const AllPages *all, const Name *name, uint32_t kind, uint32_
     return failed ? g_size_of(all, name, kind, from, part) : size;
 }
 static const Entry *look_up(void *all, const Name *name) {
-    for (int i = 0; g_waiting && i < MOST; i++)
-        if (g_picture[i].of && is_wanted(&g_picture[i]) && is_same(&g_picture[i].name, name)) return NULL;
-    return g_look_up(all, name);
+    const Entry *e = NULL;
+    bool waits = false;
+    for (int i = 0, left = g_waiting; left > 0 && !waits && i < MOST; i++) {
+        if (!g_picture[i].of || !is_wanted(&g_picture[i])) continue;
+        waits = is_same(&g_picture[i].name, name);
+        left--;
+    }
+    if (!waits) e = g_look_up(all, name);
+    for (int i = 0; !waits && !e && g_early && i < MOST; i++) waits = is_wanted(&g_picture[i]) && is_same(&g_picture[i].name, name);
+    if (waits) {
+        static unsigned frame;
+        g_missing++;
+        if (frame != g_frame) { frame = g_frame; g_missing_frames++; }
+    }
+    return e;
+}
+// ---- ahead of time -------------------------------------------------------------------------------------------------------------
+bool pictures_read_ahead(const void *all, const void *name) {
+    pthread_mutex_lock(&g_lock);
+    Picture *q = NULL;
+    for (int i = 0; i < MOST && !q; i++) if (is_wanted(&g_picture[i]) && is_same(&g_picture[i].name, name)) q = &g_picture[i];
+    if (q) q->since = g_frame;
+    const bool there = q && (q->state == THERE || q->state == FAILED);        // (FAILED: the game may try)
+    if (!q && reader_runs() && new_picture(((const AllPages *)all)->files, name, A_STEP)) g_early++;
+    pthread_mutex_unlock(&g_lock);
+    return there;
 }
 static void let_go(void *all) {                  // the game gives all its pages back
     pthread_mutex_lock(&g_lock);
@@ -272,23 +331,24 @@ static void let_go(void *all) {                  // the game gives all its pages
 
 void pictures_new_frame(void) {
     g_laters = 0;
+    g_upload_us = 0;
     g_frame++;
     if (!g_waiting && !g_early) return;
-    const uint64_t begun = plat_us();
     pthread_mutex_lock(&g_lock);
-    for (int i = 0; i < MOST && plat_us() - begun < UPLOAD_US; i++) {
-        Picture *q = &g_picture[i];
-        if (q->state != THERE && q->state != FAILED) continue;
-        if (!q->of) {
-            if (g_frame - q->since > PATIENCE) forget(q);                     // nobody asked again
-            continue;
+    while (g_upload_us < UPLOAD_US) {
+        Picture *q = NULL;                       // the nearest of those that are there
+        for (int i = 0; i < MOST; i++) {
+            Picture *k = &g_picture[i];
+            if (k->state != WAITS && k->state != THERE && k->state != FAILED) continue;
+            if (!k->of && g_frame - k->since > (k->state == WAITS ? PATIENCE_WAITS : PATIENCE)) forget(k);             // nobody asked again
+            else if (k->of && k->state != WAITS && (!q || k->wanted.distance < q->wanted.distance)) q = k;
         }
+        if (!q) break;
         Picture one = *q;
         memset(q, 0, sizeof *q);                 // (a free one now)
         g_waiting--;
         pthread_mutex_unlock(&g_lock);
-        const PictureFile *data = (const PictureFile *)(const void *)one.data;
-        load_now(one.of, &one.name, one.place, &one.wanted, one.state == THERE && is_right(one.of, data, one.size) ? data : NULL);
+        load_picture(one.of, &one);
         pthread_mutex_lock(&g_lock);
         give(one.data);
     }
@@ -300,6 +360,9 @@ PicturesRead pictures_count(void) {
     PicturesRead c = g_count;
     memset(&g_count, 0, sizeof g_count);
     c.waiting = (unsigned)g_waiting;
+    c.missing = g_missing;
+    c.frames = g_missing_frames;
+    g_missing = g_missing_frames = 0;
     pthread_mutex_unlock(&g_lock);
     return c;
 }

@@ -1,4 +1,4 @@
-// A memory card as slow as the user's Vita's, for the bench (bench/run.sh with SLOW_MS=8). There every look-up of a
+// A memory card as slow as a real Vita's, for the bench (bench/run.sh with SLOW_MS=8). There every look-up of a
 // path and every folder entry takes 5 to 10 ms, so a start that touches thousands of files takes minutes; on a PC
 // nobody notices. Linked with --wrap; how many look-ups each call makes is what the Vita's logs showed.
 #include <dirent.h>

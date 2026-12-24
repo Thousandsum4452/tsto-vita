@@ -185,7 +185,11 @@ void sceClibMspaceFree(SceClibMspace s, void *ptr) {
     Head *h = (Head *)ptr - 1;
     pthread_mutex_lock(&g_pool_mtx);
     if (h->magic != MAGIC || !h->used) gpu_problem("a block of the memory pools is freed twice, or was never one: %p", ptr);
-    else { h->used = 0; p->in_use -= h->size; }
+    else {                                       // (as the Vita's: where its free blocks are is noted down in the blocks themselves)
+        h->used = 0;
+        p->in_use -= h->size;
+        for (uint32_t *note = ptr, i = 0; i < 6 && (i + 1) * 4 <= h->size - sizeof(Head); i++) note[i] = 0x6a123450u;
+    }
     pthread_mutex_unlock(&g_pool_mtx);
 }
 void *sceClibMspaceRealloc(SceClibMspace s, void *ptr, SceSize n) {

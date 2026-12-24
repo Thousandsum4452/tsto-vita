@@ -33,7 +33,6 @@
 #include "../core/log.h"
 #include "../core/settings.h"
 #include "../content/packages.h"
-#include "../content/ready.h"
 #include "../platform/platform.h"
 #include "../android/bionic.h"
 #include <pthread.h>
@@ -219,7 +218,7 @@ static void land_write(const HttpRequest *q, HttpResponse *s) {
     if (g_not_saved) LOGI("town", "the town can be saved again");
     g_not_saved = false;
     g_in_play = true;
-    ready_loaded();                              // the first save comes once the town is on the screen
+    packages_in_play();                             // the first save comes once the town is on the screen
     g_saves++;
     LOGI("town", "town saved (%zu bytes)", q->body_len);
     // The one answer of these that has to be XML: WholeLandWriteNetworkHandler (libscorpio 0x4349a8) goes by the type of the

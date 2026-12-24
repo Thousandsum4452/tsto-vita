@@ -174,8 +174,8 @@ static void report(unsigned ms) {
     const BatchCount d = batch_count();
     const PicturesRead r = pictures_count();
     const unsigned frames = d.frames ? d.frames : 1;
-    LOGI("town", "its turn: in every %u. frame now, %u times, %.1f ms each; a frame: %u drawings, %u of them outside, %u calls for the graphics (no room for %u; copies %u KB); pictures: the thread read %u in %u ms, the game %u",
-         t.every, t.turns, t.turns ? (double)t.ms / t.turns : 0.0, d.drawings / frames, d.left_out / frames, (d.calls + d.drawings - d.joined - d.left_out) / frames, d.too_many, d.copied_kb, r.read, r.ms, r.at_once);
+    LOGI("town", "its turn: in every %u. frame now, %u times, %.1f ms each, drawing %.1f ms, each picture for %u of the screen's; a frame: %u drawings, %u of them outside, %u calls for the graphics, %u corners (no room for %u; not whole %u; copies %u KB); pictures: the thread read %u in %u ms, the game %u; not there yet when they were to be drawn: %u in %u frames",
+         t.every, t.turns, t.turns ? (double)t.ms / t.turns : 0.0, (double)t.draws, t.screens, d.drawings / frames, d.left_out / frames, (d.calls + d.drawings - d.joined - d.left_out) / frames, d.corners / frames, d.too_many, d.broken, d.copied_kb, r.read, r.ms, r.at_once, r.missing, r.frames);
     char tight[160];
     pages_tell(tight, sizeof tight);
     if (*tight) LOGI("pages", "wanted: %s", tight);

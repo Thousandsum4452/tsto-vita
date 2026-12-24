@@ -58,6 +58,13 @@ static void print_spots(void) {
          v.tip_count > 1 ? v.tips[1].text : "", v.tip_count > 2 ? v.tips[2].text : "");
 }
 
+#include <unistd.h>
+static bool is_heap(const char *q) {             // asks the system, which answers for an address that is none as well
+    static int pipes[2];
+    char w[188];
+    if (!pipes[1] && pipe(pipes)) return false;
+    return write(pipes[1], q, sizeof w) == sizeof w && read(pipes[0], w, sizeof w) == sizeof w;
+}
 // "tree": every part of the game's windows, with its own shift and where it is
 static void print_tree(const char *container, int depth) {
     const uintptr_t b = scorpio_base();
@@ -70,9 +77,17 @@ static void print_tree(const char *container, int depth) {
         const uint32_t kind = *(const uint32_t *)(p + 132);
         float m[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
         ((void (*)(const char *, float *))(b + 0x1303f38u))(p, m);
-        LOGI("tree", "%*s%s kind %x%s%s%s shift %.0f,%.0f at %.0f,%.0f (%s)", depth * 2, "", spots_name(&named), kind, p[161] ? "" : " invisible", p[162] ? " hidden" : "",
-             p[165] ? "" : " asleep", *(const float *)(p + 16), *(const float *)(p + 32), m[3], m[7], (*(const char ****)p)[-1][1]);
+        LOGI("tree", "%*s%s kind %x%s%s%s %.0fx%.0f shift %.0f,%.0f at %.0f,%.0f (%s)", depth * 2, "", spots_name(&named), kind, p[161] ? "" : " invisible", p[162] ? " hidden" : "",
+             p[165] ? "" : " asleep", kind == 8 || kind == 0x30 ? *(const float *)(p + 180) : 0, kind == 8 || kind == 0x30 ? *(const float *)(p + 184) : 0, *(const float *)(p + 16), *(const float *)(p + 32), m[3], m[7], (*(const char ****)p)[-1][1]);
+        // what a button holds of its own: its pictures and texts
+        if ((kind & 0x3ff) == 0x24) for (int k = 244; k <= 260; k += 4) {
+            const char *q = *(char *const *)(p + k);
+            const uintptr_t of = (uintptr_t)q > 0x10000 && !((uintptr_t)q & 3) && is_heap(q) ? *(const uintptr_t *)q : 0;
+            if (of > b && of < b + 0x1b00000 && !(of & 3) && q != p && *(const uintptr_t *)(of - 4) > b && *(const uintptr_t *)(of - 4) < b + 0x1b00000)
+                LOGI("tree", "%*s  +%d: %s kind %x vis %d act %d %.1fx%.1f shift %.1f,%.1f", depth * 2, "", k, (*(const char ****)q)[-1][1], *(const uint32_t *)(q + 132), q[161], q[165], *(const float *)(q + 180), *(const float *)(q + 184), *(const float *)(q + 16), *(const float *)(q + 32));
+        }
         if (kind & 2) print_tree(p, depth + 1);
+        if ((kind & 0x44) == 0x44 && *(char *const *)(p + 264)) print_tree(*(char *const *)(p + 264), depth + 1);                 // (what is in a list)
     }
 }
 

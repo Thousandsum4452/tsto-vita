@@ -4,6 +4,7 @@
 #define _GNU_SOURCE
 #endif
 #include "../platform.h"
+#include "../../core/log.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -50,6 +51,7 @@ int32_t plat_utc_offset_s(void) {
     localtime_r(&now, &lt);
     return (int32_t)lt.tm_gmtoff;
 }
+void plat_thread_is(ThreadKind kind) { (void)kind; }
 uint32_t plat_thread_id(void) { return (uint32_t)syscall(SYS_gettid); }
 void plat_random(void *buf, size_t n) {
     FILE *f = fopen("/dev/urandom", "rb");
@@ -63,6 +65,8 @@ bool plat_disk_space(const char *path, uint64_t *total, uint64_t *avail) {
     *avail = (uint64_t)v.f_bavail * v.f_frsize;
     return true;
 }
+int plat_home_page(const char *dir) { LOGI("bench", "the home screen's page would come from %s", dir); return 0; }
+int plat_app_stamp(void) { return 1; }
 int plat_open(const char *path, bool write) { return open(path, write ? O_WRONLY | O_CREAT | O_TRUNC : O_RDONLY, 0666); }
 int plat_read(int h, void *buf, size_t n) { return (int)read(h, buf, n); }
 int plat_read_at(int h, void *buf, size_t n, int64_t offset) { return (int)pread(h, buf, n, (off_t)offset); }

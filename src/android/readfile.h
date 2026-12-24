@@ -26,6 +26,11 @@ bool rf_eof(FILE *f);
 bool rf_error(FILE *f);
 void rf_clear(FILE *f);
 
+// A content package's file, read by a thread of ours: beside the game, which has one place for all in each file that is open
+typedef struct { int id; uint32_t size; char path[256]; } RfPackage;
+bool rf_package(const FILE *f, RfPackage *p);    // which one is open there; false: none
+bool rf_read_package(const RfPackage *p, uint32_t at, void *to, size_t n, bool keep);          // keep: somebody will want it again soon
+
 void rf_forget(int id);                          // the file of that package has changed
 void rf_in_play(void);                           // the loading is over: what is read from the packages stays in memory for a while from now on
 bool rf_give_way(void);                          // gives that memory back; false: there was none

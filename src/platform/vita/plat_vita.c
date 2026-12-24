@@ -6,6 +6,7 @@
 #include "../../core/crash.h"
 #include "../../core/log.h"
 #include <kubridge.h>
+#include <psp2/appmgr.h>
 #include <psp2/apputil.h>
 #include <dirent.h>
 #include <psp2/io/devctl.h>
@@ -15,7 +16,9 @@
 #include <psp2/kernel/rng.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
+#include <psp2/livearea.h>
 #include <psp2/rtc.h>
+#include <psp2/sysmodule.h>
 #include <psp2/system_param.h>
 #include <pthread.h>
 #include <string.h>
@@ -79,6 +82,13 @@ int32_t plat_utc_offset_s(void) {
     return cached;
 }
 
+void plat_thread_is(ThreadKind kind) {
+    // A smaller number is more urgent. What isn't here has the usual 160: the sound, which comes before the game's own threads
+    static const int urgent[] = { [THREAD_DRAWS] = 140, [THREAD_OF_THE_GAME] = 165, [THREAD_HELPS] = 170 };
+    const SceUID me = sceKernelGetThreadId();
+    sceKernelChangeThreadPriority(me, urgent[kind]);
+    sceKernelChangeThreadCpuAffinityMask(me, kind == THREAD_DRAWS ? SCE_KERNEL_CPU_MASK_USER_ALL : SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2);
+}
 uint32_t plat_thread_id(void) { return (uint32_t)sceKernelGetThreadId(); }
 
 void plat_random(void *buf, size_t n) {
@@ -101,6 +111,28 @@ bool plat_disk_space(const char *host_path, uint64_t *total, uint64_t *avail) {
     *total = (uint64_t)info.max_size;
     *avail = (uint64_t)info.free_size;
     return true;
+}
+
+// The home screen does the work itself; it is only waited for, and not longer than ten seconds
+int plat_home_page(const char *dir) {
+    char title[16] = "";
+    int r = sceAppMgrAppParamGetString(0, 12, title, sizeof title);          // 12: the title's number
+    if (r >= 0) r = sceSysmoduleLoadModule(SCE_SYSMODULE_LIVEAREA);
+    if (r < 0) return r;
+    r = sceLiveAreaReplaceAllForTitleAsync(dir, title, NULL);
+    if (r >= 0) {
+        const uint64_t t0 = plat_ms();
+        while ((r = sceLiveAreaGetStatus()) == 1 && plat_ms() - t0 < 10000) sceKernelDelayThread(20000);
+        if (r == 1) return -1;                                               // still at it: the module has to stay
+    }
+    sceSysmoduleUnloadModule(SCE_SYSMODULE_LIVEAREA);
+    return r;
+}
+int plat_app_stamp(void) {
+    SceIoStat st;
+    if (sceIoGetstat("app0:eboot.bin", &st) < 0) return 1;
+    const SceDateTime *t = &st.st_mtime;
+    return (int)((((t->month * 31u + t->day) * 24 + t->hour) * 60 + t->minute) * 60 + t->second) + t->year % 32 * 34000000 + 1;
 }
 
 int plat_open(const char *path, bool write) {

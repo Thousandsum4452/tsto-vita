@@ -7,6 +7,7 @@
 // should be drawn and isn't, or the other way round? Is every one that is awake and in the picture in the list of what is drawn?
 #include "check_order.h"
 #include "../src/game/order.h"
+#include "../src/game/roads.h"
 #include "../src/game/shapes.h"
 #include "../src/loader/so_loader.h"
 #include "../src/platform/platform.h"
@@ -195,6 +196,17 @@ static void link_all(Land *l) {
     if (++frames % 200 == 0) printf("check_order: %d drawn, %d of them buildings in the picture\n", n, awake);
 }
 
+// ---- roads.c -------------------------------------------------------------------------------------------------------------------------
+// Only what changed on the ten road maps is made anew. Is it the same as when all is?
+static void check_roads(bool begin) {
+    static uint32_t ours;
+    static unsigned times, wrong;
+    if (begin) { ours = roads_sum(); return; }
+    times++;
+    if (roads_sum() != ours) wrong++;
+    printf("check_order: road maps made in part %u times, %u of them not what the game makes\n", times, wrong);
+}
+
 // ---- shapes.c ----------------------------------------------------------------------------------------------------------------------
 // The buildings that share corners: do all of them want them mirrored, or none? The game doesn't look at that itself
 static void (*g_share)(void *sprite, int mirrored);
@@ -216,7 +228,9 @@ static void share(void *sprite, int mirrored) {
 }
 
 static void put_in(uintptr_t at, void *fn, void *original) { void *way = so_hook_keep(at, fn); memcpy(original, &way, sizeof way); }
+void check_road_maps(void) { roads_check = check_roads; }
 void check_order(uintptr_t base) {
+    check_road_maps();
     put_in(base + 0x1000978u, (void *)list_kind, &g_list_kind);
     put_in(base + 0xffed78u, (void *)of_kind, &g_of_kind);
     put_in(base + 0xffd3e0u, (void *)by_number, &g_by_number);

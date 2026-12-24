@@ -4,9 +4,34 @@
 
 ## Coming next
 
-- Shorter stops when you move buildings in a very big town.
+- Picking up a building in a very big town without a stop.
 - Opening a very big town faster.
 - A way to skip time.
+
+## 0.4.1 (24 December 2026)
+
+Started on a real Vita: the biggest test town (8,700 buildings) opens in 79 seconds. The fixes below were checked on the PC test setup.
+
+- The beams of noise that came from the mountains at the edge of a town are gone. They also made the game slow wherever they were.
+- Buildings appear sooner when you move the map.
+- The game's title on the app's home screen page sits in the middle, above the start button. Making that picture no longer holds up the first start.
+
+Still to do: in a very big town, picking up a building can still stop the picture for a second or two. The biggest towns use almost all memory the Vita has.
+
+## 0.4.0 (24 December 2026)
+
+- The app's page on the home screen shows the game's own title picture. The app makes it on your Vita at the first start, out of your own copy of the game.
+
+## 0.3.9 (24 December 2026)
+
+Tried on a real Vita in the biggest test town: 28 to 30 frames a second when the map stands still, and mostly 24 to 30 while it moves. It opens in 77 to 90 seconds. No crash.
+
+- A steady 30 frames a second where the Vita can hold it. Smaller towns still reach 60.
+- Turning, moving and putting down buildings no longer stops a very big town for seconds.
+- People and animated buildings are read ahead while the map moves, so the picture stops less.
+- The buttons in the corners show their sign: triangle for "build", circle for the open row of tasks.
+- The frame around the chosen button is as big as the button, and no longer covers the text above it.
+- A save no longer stops the game for seconds.
 
 ## 0.3.8 (24 December 2026)
 

@@ -11,10 +11,12 @@ static bool g_in_scene;
 static SceGxmDisplayQueueCallback *g_show;
 static unsigned g_show_size;
 static volatile unsigned g_notifications[512];
+static unsigned g_behind;                         // the frame that is put together now, of those below
+static bool g_later;                              // BENCH_BEHIND=1: is what the chip reads still there two frames later?
 static int g_dummy;                               // what the objects without content point to
 
 // ---- start, memory, scenes ------------------------------------------------------------------------------------------
-int sceGxmVshInitialize(const SceGxmInitializeParams *p) { g_show = p->displayQueueCallback; g_show_size = p->displayQueueCallbackDataSize; return 0; }
+int sceGxmVshInitialize(const SceGxmInitializeParams *p) { g_later = getenv("BENCH_BEHIND") != NULL; g_show = p->displayQueueCallback; g_show_size = p->displayQueueCallbackDataSize; return 0; }
 int sceGxmMapMemory(void *base, SceSize size, SceGxmMemoryAttribFlags attr) { (void)base; (void)size; (void)attr; return 0; }
 int sceGxmMapVertexUsseMemory(void *base, SceSize size, unsigned int *offset) { (void)base; (void)size; *offset = 0; return 0; }
 int sceGxmMapFragmentUsseMemory(void *base, SceSize size, unsigned int *offset) { (void)base; (void)size; *offset = 0; return 0; }
@@ -62,11 +64,60 @@ int sceGxmEndScene(SceGxmContext *c, const SceGxmNotification *v, const SceGxmNo
     if (f) *f->address = f->value;
     return 0;
 }
+
+// The console's chip is behind: while a frame is put together it still draws the two before it. So what a drawing reads (corners, their numbers) has to stay
+// as it is until then. Here everything is drawn at once, so that is looked at once more when two more frames have come: is it still the same, and is it still there?
+enum { BEHIND = 2, MOST_DRAWS = 4096 };
+typedef struct { const uint8_t *numbers; const uint8_t *corners[4]; uint32_t size[4], sum[4], numbers_size, numbers_sum; int streams; } Drawn;
+static struct { Drawn draw[MOST_DRAWS]; int n; } g_drawn[BEHIND + 1];
+static uint32_t sum_of(const uint8_t *p, uint32_t n) {
+    uint32_t sum = n;
+    for (; n >= 4; n -= 4, p += 4) { uint32_t w; memcpy(&w, p, 4); sum = (sum ^ w) * 16777619u; }
+    return sum;
+}
+static void check_behind(void) {
+    static unsigned frame;
+    for (int back = 1; back <= BEHIND; back++) {
+        const int k = (int)((frame + BEHIND + 1 - (unsigned)back) % (BEHIND + 1));
+        for (int i = 0; i < g_drawn[k].n; i++) {
+            Drawn *d = &g_drawn[k].draw[i];
+            if (!d->numbers) continue;           // (told already)
+            const bool gone = gpu_memory_ok(d->numbers, d->numbers_size) != 0;
+            if (gone || sum_of(d->numbers, d->numbers_size) != d->numbers_sum) {
+                gpu_problem("the vertex numbers of a drawing %s before the chip was done with it: drawing %d of %d, %d frames later", gone ? "were given back" : "were written over", i, g_drawn[k].n, back);
+                d->numbers = NULL;
+                continue;
+            }
+            for (int a = 0; a < d->streams; a++) {
+                const bool no = gpu_memory_ok(d->corners[a], d->size[a]) != 0;
+                if (!no && sum_of(d->corners[a], d->size[a]) == d->sum[a]) continue;
+                gpu_problem("the vertices of a drawing %s before the chip was done with it: drawing %d of %d (%u bytes), %d frames later", no ? "were given back" : "were written over",
+                            i, g_drawn[k].n, d->size[a], back);
+                d->numbers = NULL;
+                break;
+            }
+        }
+    }
+    g_drawn[++frame % (BEHIND + 1)].n = 0;
+    g_behind = frame % (BEHIND + 1);
+}
+static void remember(const void *numbers, uint32_t size, const VertexProgram *v, unsigned least, unsigned most) {
+    if (g_drawn[g_behind].n == MOST_DRAWS) return;
+    Drawn *d = &g_drawn[g_behind].draw[g_drawn[g_behind].n++];
+    *d = (Drawn){ .numbers = numbers, .numbers_size = size, .numbers_sum = sum_of(numbers, size), .streams = v->nstreams < 4 ? v->nstreams : 4 };
+    for (int i = 0; i < d->streams; i++) {
+        const uint32_t step = v->streams[i].stride;
+        d->corners[i] = (const uint8_t *)g_s.stream[i] + least * step;
+        d->size[i] = step ? (most - least + 1) * step : 16;
+        d->sum[i] = sum_of(d->corners[i], d->size[i]);
+    }
+}
 int sceGxmDisplayQueueAddEntry(SceGxmSyncObject *before, SceGxmSyncObject *now, const void *data) {
     (void)before; (void)now;
     char copy[64];
     memcpy(copy, data, g_show_size < sizeof copy ? g_show_size : sizeof copy);
     g_gpu.frames++;
+    if (g_later) check_behind();
     g_show(copy);
     return 0;
 }
@@ -325,10 +376,11 @@ int sceGxmDraw(SceGxmContext *c, SceGxmPrimitiveType type, SceGxmIndexFormat for
     if (!v || !f) { gpu_problem("draws without a program"); return -1; }
     if (f->mask_only || !is_ours(v->r->program)) return 0;               // vitaGL's own: the scissor's mask
     if (gpu_memory_ok(indices, n * (index32 ? 4 : 2))) { gpu_problem("the vertex numbers are not in the chip's memory: %u at %p", n, indices); return -1; }
-    unsigned most = 0;
+    unsigned most = 0, least = ~0u;
     for (unsigned i = 0; i < n; i++) {
         unsigned k = index32 ? ((const uint32_t *)indices)[i] : ((const uint16_t *)indices)[i];
         if (k > most) most = k;
+        if (k < least) least = k;
     }
     bool whole = true;
     for (int i = 0; i < v->nattributes; i++) {
@@ -348,6 +400,7 @@ int sceGxmDraw(SceGxmContext *c, SceGxmPrimitiveType type, SceGxmIndexFormat for
     check_texture(fp->texture2);
     g_gpu.draws++;
     g_gpu.vertices += n;
+    if (g_later && whole && n) remember(indices, n * (index32 ? 4 : 2), v, least, most);
     if (g_gpu_drawing && whole) gpu_draw(&g_s, type, indices, index32, n);
     return 0;
 }

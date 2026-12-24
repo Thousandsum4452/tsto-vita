@@ -243,6 +243,46 @@ static void test_screen(void) {
     gl_screen(960, 544, 960, 544);
 }
 
+// The game asks for a shape's corners again, as large as they were and without data, and writes some of them or none: the others are still there.
+// (0.3.4 to 0.4.0 lost the first 24 bytes: beams of noise over the map from each of its 32 mountains.)
+static void test_refill(unsigned p, const float *colour) {
+    GL(void *, MapBufferOES, unsigned, unsigned);
+    GL(unsigned char, UnmapBufferOES, unsigned);
+    FIND(MapBufferOES); FIND(UnmapBufferOES);
+    static const uint16_t order[6] = { 0, 1, 2, 2, 1, 3 };
+    float corners[100], other[100];
+    for (int i = 0; i < 100; i++) corners[i] = (float)(i * 3 % 77), other[i] = (float)i;
+    unsigned b[2];
+    GenBuffers(2, b);
+    for (int drawn = 0; drawn < 2; drawn++) {                                // not in use, and just drawn from by the graphics chip itself
+        BindBuffer(0x8892, b[drawn]);
+        BufferData(0x8892, sizeof corners, corners, 0x88E8);
+        if (drawn) {
+            UseProgram(p);
+            Uniform4fv(GetUniformLocation(p, "diffuseColour"), 1, colour);
+            glBindBuffer(0x8892, b[drawn]);
+            glVertexAttribPointer(1, 3, 0x1406, 0, 20, 0);
+            glEnableVertexAttribArray(1);
+            glDrawElements(4, 6, 0x1403, order);
+        }
+        BufferData(0x8892, sizeof corners, NULL, 0x88E8);
+        float *at = MapBufferOES(0x8892, 0x88B9);
+        CHECK(at && !memcmp(at, corners, sizeof corners));
+        if (at) at[50] = 5000;
+        UnmapBufferOES(0x8892);
+        BufferData(0x8892, sizeof corners, NULL, 0x88E8);
+        at = MapBufferOES(0x8892, 0x88B9);
+        CHECK(at && at[50] == 5000 && !memcmp(at, corners, 50 * sizeof *at) && !memcmp(at + 51, corners + 51, 49 * sizeof *at));
+        UnmapBufferOES(0x8892);
+        BufferData(0x8892, sizeof other, other, 0x88E8);                     // and with data it is the new data
+        at = MapBufferOES(0x8892, 0x88B9);
+        CHECK(at && !memcmp(at, other, sizeof other));
+        UnmapBufferOES(0x8892);
+    }
+    BindBuffer(0x8892, 0);
+    bench_gl_frame();
+}
+
 int main(int argc, char **argv) {
     char path[300], kept[300], trial[300];
     snprintf(path, sizeof path, "%s/log.txt", plat_data_dir());
@@ -318,6 +358,7 @@ int main(int argc, char **argv) {
     CHECK(is_colour(140, 170, 0, 255, 0) && is_colour(200, 170, 128, 255, 255) && is_colour(290, 170, 255, 0, 0));
     CHECK(is_colour(105, 50, 0, 0, 255));                                                 // between the squares
 
+    test_refill(texture, red);
     // Pieces from all over a buffer of 400 KB, and all of them with one layout
     unsigned buffer = building_buffer();
     unsigned long layouts = g_gpu.layouts;

@@ -27,6 +27,10 @@ GLboolean has_cached_mem = GL_FALSE; // Flag for whether to use cached memory fo
 
 #ifndef HAVE_CUSTOM_HEAP
 static void *mempool_mspace[VGL_MEM_ALL - 1] = {}; // sceClibMspace heaps
+// TSTO: several threads take and give back memory here, and nothing says that these heaps can stand that
+#include <pthread.h>
+static pthread_mutex_t mspace_lock = PTHREAD_MUTEX_INITIALIZER;
+#define MSPACE_LOCKED(call) ({ pthread_mutex_lock(&mspace_lock); void *got = (call); pthread_mutex_unlock(&mspace_lock); got; })
 #endif
 static void *mempool_addr[VGL_MEM_ALL] = {}; // Base addresses of heap memblocks
 static void *mempool_end[VGL_MEM_ALL] = {}; // Addresses of heap memblocks ends
@@ -670,7 +674,9 @@ size_t vgl_mem_get_free_space(vglMemType type) {
 #else
 	} else if (mempool_size[type] && mempool_mspace[type]) { // TSTO: a pool that could not be made has nothing free
 		SceClibMspaceStats stats;
+		pthread_mutex_lock(&mspace_lock);
 		sceClibMspaceMallocStats(mempool_mspace[type], &stats);
+		pthread_mutex_unlock(&mspace_lock);
 		return stats.capacity - stats.current_in_use;
 	} else {
 		return 0;
@@ -737,7 +743,9 @@ void vgl_free(void *ptr) {
 	}
 #else
 	else if (mempool_mspace[type]) {
+		pthread_mutex_lock(&mspace_lock);
 		sceClibMspaceFree(mempool_mspace[type], ptr);
+		pthread_mutex_unlock(&mspace_lock);
 	}
 #endif
 }
@@ -760,7 +768,7 @@ void *vgl_malloc(size_t size, vglMemType type) {
 	}
 #else
 	else if (mempool_mspace[type]) {
-		return sceClibMspaceMalloc(mempool_mspace[type], size);
+		return MSPACE_LOCKED(sceClibMspaceMalloc(mempool_mspace[type], size));
 	}
 #endif
 	return NULL;
@@ -792,7 +800,7 @@ void *vgl_calloc(size_t num, size_t size, vglMemType type) {
 	}
 #else
 	else if (mempool_mspace[type]) {
-		return sceClibMspaceCalloc(mempool_mspace[type], num, size);
+		return MSPACE_LOCKED(sceClibMspaceCalloc(mempool_mspace[type], num, size));
 	}
 #endif
 	return NULL;
@@ -816,7 +824,7 @@ void *vgl_memalign(size_t alignment, size_t size, vglMemType type) {
 	}
 #else
 	else if (mempool_mspace[type]) {
-		return sceClibMspaceMemalign(mempool_mspace[type], alignment, size);
+		return MSPACE_LOCKED(sceClibMspaceMemalign(mempool_mspace[type], alignment, size));
 	}
 #endif
 	return NULL;
@@ -853,7 +861,7 @@ void *vgl_realloc(void *ptr, size_t size) {
 	}
 #endif
 #ifndef HAVE_CUSTOM_HEAP
-	return sceClibMspaceRealloc(mempool_mspace[type], ptr, size);
+	return MSPACE_LOCKED(sceClibMspaceRealloc(mempool_mspace[type], ptr, size));
 #else
 	return heap_realloc(type, ptr, size);
 #endif

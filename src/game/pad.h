@@ -21,6 +21,6 @@ typedef struct {
     // The cross at the lower left (hud.h): what is ours in it, "collect" and the D-pad in its middle, and which button does the same as a button of the game
     bool cross, collecting;
     int cross_x, cross_y, cross_size, cross_step;                            // of "collect"; the middle is one step further down
-    struct { bool on; PadButton button; int x, y; } sign[2];                 // x, y: its middle
+    struct { bool on; PadButton button; int x, y; } sign[3];                 // x, y: its middle
 } PadView;
 PadView pad_view(void);

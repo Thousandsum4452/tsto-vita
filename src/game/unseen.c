@@ -28,6 +28,8 @@ static uint32_t as_bits(float f) { uint32_t bits; memcpy(&bits, &f, sizeof bits)
 static enum { NOBODY, OUTSIDE, COMES_IN, SEEN } g_now;                        // whose turn it is
 bool unseen_needs_no_picture(void) { return g_now == OUTSIDE; }
 bool unseen_comes_in(void) { return g_now == COMES_IN; }
+static bool g_has;                               // he has a picture
+void unseen_has_picture(void) { g_has = true; }
 
 static void person(Person *p, uint32_t seconds) {
     static uint32_t next;
@@ -40,8 +42,10 @@ static void person(Person *p, uint32_t seconds) {
         if ((k ^ g_turn) % TURNS && all < LONGEST && view_misses(&g_people[row].at[i])) { g_people[row].waited[i] = all; return; }
         g_now = view_misses(&g_people[row].at[i]) ? OUTSIDE : g_people[row].seen[i] ? SEEN : COMES_IN;
     } else { i = (int)(++next % WIDE); g_now = COMES_IN; }
-    g_people[row].seen[i] = g_now != OUTSIDE;
+    const bool comes = g_now == COMES_IN, outside = g_now == OUTSIDE;
+    g_has = false;
     g_person(p, as_bits(all));
+    g_people[row].seen[i] = !outside && (!comes || g_has);                   // (as long as he has none he is coming in)
     g_now = NOBODY;
     float at[3] = { 0 };
     ((void (*)(Person *, float *))p->functions[PLACE])(p, at);

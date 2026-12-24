@@ -32,16 +32,17 @@ void work_file(const char *path) {
 }
 
 void work_frame(uint32_t took_us) {
-    static const char *const names[WORK_KINDS] = { "files", "unpacking", "pictures", "sounds", "shaders", "road maps" };
+    static const char *const names[WORK_KINDS] = { "files", "unpacking", "pictures", "sounds", "shaders", "road maps", "the town's turn", "drawing", "the wait for the screen" };
     static unsigned lines;
     static uint64_t told;
     if (took_us > SLOW_US && (lines < LINES || plat_ms() - told > MORE_EVERY_MS)) {
         told = plat_ms();
-        char s[320];
+        char s[480];
         size_t n = 0;
         for (int i = 0; i < WORK_KINDS; i++) {
             if (!g_work[i].times) continue;
-            n += (size_t)snprintf(s + n, sizeof s - n, "%s %u ms (%u, %u KB); ", names[i], g_work[i].us / 1000, g_work[i].times, g_work[i].kb);
+            if (i < WORK_TURN) n += (size_t)snprintf(s + n, sizeof s - n, "%s %u ms (%u, %u KB); ", names[i], g_work[i].us / 1000, g_work[i].times, g_work[i].kb);
+            else if (g_work[i].us >= 10000) n += (size_t)snprintf(s + n, sizeof s - n, "%s %u ms; ", names[i], g_work[i].us / 1000);
         }
         s[n] = 0;
         // (files are read while unpacking, so those two overlap)
