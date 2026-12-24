@@ -60,7 +60,7 @@ You only have to do this once. Choose one of the two ways. Both use the script [
 
 TSTO Content is a small app that reads the script and downloads only what the game needs on the Vita, about 800 MB. The script isn't in the app, so you bring it yourself. You don't need Python.
 
-1. **Download the app.** Download [tsto-content-2.1.vpk](https://github.com/Thousandsum4452/tsto-content/releases/download/v2.1/tsto-content-2.1.vpk).
+1. **Download the app.** Download `tsto-content-2.1.vpk` from its [download page](https://github.com/Thousandsum4452/tsto-content/releases).
 2. **Download the script.** Open [DLC-Downloader](https://github.com/TappedOutReborn/DLC-Downloader), click `downloadDlcs.py`, then the download button above the code ("Download raw file"). You don't have to change anything in it.
 3. **Copy both to the Vita.** The `.vpk` goes on the drive itself. `downloadDlcs.py` goes in `ux0:data/tsto-vita/`, next to `game.apk`.
 4. **Install and open TSTO Content.** Install it with VitaShell, like TSTO Vita. The Vita has to be on Wi-Fi.
