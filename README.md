@@ -4,7 +4,9 @@
 
 TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked PS Vita. It works fully offline: no account, no internet and no PC. The app is free and contains nothing of the game. You bring your own files.
 
-**[Download the latest build](https://github.com/Thousandsum4452/tsto-vita/releases/latest)** or **[visit the website](https://thousandsum4452.github.io/tsto-vita/)**, which has the same guide with bigger letters.
+**[Visit the website](https://thousandsum4452.github.io/tsto-vita/)** for the same guide with bigger letters.
+
+**The first build to download is coming soon.** It is being tested on a real Vita first. It will be on the [releases page](https://github.com/Thousandsum4452/tsto-vita/releases).
 
 > [!WARNING]
 > **This is a very early version.** Very big towns are slow, and can still crash the game.
@@ -129,7 +131,7 @@ Copy your `towns` folder first if you want to keep your towns. Then delete the a
 
 Even though this project relies heavily on AI and is totally free, your donations would help me a lot, since I make this while I'm in school and trying to pay rent in a foreign country. Thanks for your support!
 
-<!-- DONATION LINKS: filled in when the accounts exist -->
+**[Support me on Patreon](https://www.patreon.com/thousandsum4452)**
 
 A donation is a thank-you for my time. Everyone gets the same downloads, with or without one.
 
