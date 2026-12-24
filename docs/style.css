@@ -3,7 +3,7 @@
 :root{--ink:#14121f;--sky:#4aa6f2;--haze:#a9e0ff;--air:#e6f5ff;--icing:#ff8fc4;--lemon:#ffd521;--screen:#fff6e6;--link:#a01661;color-scheme:light;scroll-padding-top:4.5rem}
 *{box-sizing:border-box}
 body{margin:0;background:var(--air);color:var(--ink);font:400 1.125rem/1.6 Atkinson,"Segoe UI",Verdana,sans-serif}
-h1,h2,h3,summary,nav,.button,.steps li::before,thead th{font-family:Fredoka,"Trebuchet MS",sans-serif}
+h1,h2,h3,h4,summary,nav,.button,.steps li::before,thead th{font-family:Fredoka,"Trebuchet MS",sans-serif}
 a{color:var(--link);text-underline-offset:.18em}
 a:hover{text-decoration-thickness:.15em}
 :focus-visible{outline:4px solid var(--link);outline-offset:3px;border-radius:6px}
@@ -40,6 +40,9 @@ main{max-width:70rem;margin:0 auto;padding:0 1.5rem 5rem}
 .notice p{margin:.35rem 0 0;max-width:44rem}
 h2{margin:0;font-size:2.1rem;line-height:1.15;font-weight:600}
 h3{margin:2.8rem 0 .6rem;font-size:1.45rem;line-height:1.25;font-weight:600}
+h4{margin:2rem 0 .5rem;font-size:1.2rem;line-height:1.3;font-weight:600}
+h4+p{margin-top:0}
+h4+.steps{margin-top:.9rem}
 section{display:grid;grid-template-columns:15rem minmax(0,1fr);gap:1.5rem 4rem;margin-top:5.5rem}
 section>div>:first-child{margin-top:.25rem}
 section p{max-width:42rem}

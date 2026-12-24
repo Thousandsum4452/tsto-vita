@@ -20,11 +20,11 @@ TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked P
 3. [kubridge](https://github.com/bythos14/kubridge/releases) 0.3 or newer. Put `kubridge.skprx` in `ur0:tai/`, add the line `ur0:tai/kubridge.skprx` under `*KERNEL` in `ur0:tai/config.txt`, then restart the Vita. New to this? [Step by step](#installing-kubridge-step-by-step).
 4. `libshacccg.suprx` in `ur0:data/`. The app [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) puts it there for you.
 5. **Your own APK of the game, version 4.69.5.** The app is made for exactly this version. It has to be the Android one with 32-bit ARM code (`armeabi-v7a`).
-6. **Your own content files** of the game: `DLCIndex.zip`, the index for version 4.69 and the packages (1048 of them, about 773 MB).
+6. **The content files of the game**: two index files and 1048 packages, about 773 MB. There are [two ways to get them](#get-the-content-files): on the Vita, or on a PC.
 7. A PC and a USB cable, to copy the files to your Vita. It also works [over Wi-Fi](#without-a-cable).
 8. About 1.1 GB of free space on the memory card, next to your content files.
 
-This project doesn't contain the APK or the content files, doesn't link to them and can't send them to you. The game files used to test TSTO Vita are personal files and can't be shared. Please don't ask for them.
+This project doesn't contain the APK or the content files and can't send them to you. The game files used to test TSTO Vita are personal files and can't be shared. Please don't ask for them.
 
 ## Install
 
@@ -34,22 +34,73 @@ You use a PC to copy your files to the Vita. After that, the game runs on the Vi
 
 1. **Download the app.** Download [tsto-vita-0.3.8-alpha.vpk](https://github.com/Thousandsum4452/tsto-vita/releases/download/v0.3.8-alpha/tsto-vita-0.3.8-alpha.vpk).
 2. **Rename your APK.** Rename your APK of version **4.69.5** to `game.apk`. If Windows hides the end of file names, first switch on View, Show, File name extensions in File Explorer.
-3. **Collect your content files.** Make a folder called `dlc` and put your content files in it. Leave the `.zip` files as they are: don't unpack them. Not sure what they are? [Read this first](#questions-and-fixes).
+3. **Choose how you get the content files.** [Way 1](#way-1-on-the-vita-with-tsto-content) is the easiest: an app on the Vita downloads them. [Way 2](#way-2-on-a-pc-with-the-python-script) uses a Python script on your PC. Not sure what they are? [Read this first](#questions-and-fixes).
 
 ### Copy them to the Vita
 
 4. **Set VitaShell to USB.** Open VitaShell and press START. Set "SELECT button" to USB. "USB device" stays on Memory Card, or choose sd2vita if you play from a microSD card in the game slot. Press circle to go back.
 5. **Connect the Vita.** Connect the Vita to your PC with the USB cable and press SELECT. The Vita now shows up on your PC as a drive. This drive is `ux0:`.
 6. **Copy the app.** Copy the `.vpk` to the drive itself, not into a folder.
-7. **Copy your game files.** Open the folder `data` on the drive and make a folder called `tsto-vita` in it. Copy `game.apk` and the whole `dlc` folder into that folder. Did you start TSTO Vita once before? Then the folder is already there.
+7. **Copy your game files.** Open the folder `data` on the drive and make a folder called `tsto-vita` in it. Copy `game.apk` into that folder. With way 1, also copy `downloadDlcs.py` into it. With way 2, also copy the whole `dlc` folder into it. Did you start TSTO Vita once before? Then the folder is already there.
 8. **Disconnect.** Wait until everything is copied, eject the drive on your PC, then press circle on the Vita.
 
 ### Install and start
 
 9. **Install the app.** In VitaShell, open `ux0:`, go to the `.vpk`, press cross and confirm with cross. You can delete the `.vpk` afterwards.
-10. **Start TSTO Vita.** The first start sets everything up and takes a few minutes. After that it is faster. Does it say "Game files needed"? Then `game.apk` is not in the right place yet.
+10. **With way 1: download the content files now.** Install `tsto-content-2.1.vpk` the same way and follow [way 1](#way-1-on-the-vita-with-tsto-content). With way 2 you already have them.
+11. **Start TSTO Vita.** The first start sets everything up and takes a few minutes. After that it is faster. Does it say "Game files needed"? Then `game.apk` is not in the right place yet.
 
 ![The loading screen: a blue player with a bar and the time that is left](docs/pictures/now-opening.png)
+
+### Get the content files
+
+You only have to do this once. Choose one of the two ways. Both use the script [`downloadDlcs.py`](https://github.com/TappedOutReborn/DLC-Downloader) by **TappedOutReborn**. Thank you for making it!
+
+#### Way 1: on the Vita, with TSTO Content
+
+TSTO Content is a small app that reads the script and downloads only what the game needs on the Vita, about 800 MB. The script isn't in the app, so you bring it yourself. You don't need Python.
+
+1. **Download the app.** Download [tsto-content-2.1.vpk](https://github.com/Thousandsum4452/tsto-content/releases/download/v2.1/tsto-content-2.1.vpk).
+2. **Download the script.** Open [DLC-Downloader](https://github.com/TappedOutReborn/DLC-Downloader), click `downloadDlcs.py`, then the download button above the code ("Download raw file"). You don't have to change anything in it.
+3. **Copy both to the Vita.** The `.vpk` goes on the drive itself. `downloadDlcs.py` goes in `ux0:data/tsto-vita/`, next to `game.apk`.
+4. **Install and open TSTO Content.** Install it with VitaShell, like TSTO Vita. The Vita has to be on Wi-Fi.
+5. **Start the download.** Leave "Download" on Lite and "Languages" on English. Go to "Start the download" and press cross.
+6. **Leave the app open.** Keep the Vita on its charger. Don't press the PS button, because the app only downloads while it is open. Triangle turns the screen off. Stopped halfway? Start the download again and it goes on from there.
+
+#### Way 2: on a PC, with the Python script
+
+1. **Install Python 3** from [python.org](https://www.python.org/downloads/).
+2. **Download the script.** Open [DLC-Downloader](https://github.com/TappedOutReborn/DLC-Downloader), click `downloadDlcs.py`, then the download button above the code ("Download raw file"). Put it in a new, empty folder.
+3. **Change the settings.** Open it with Notepad. At the top, make these four look like this and leave the rest as it is. Then save it.
+
+   ```python
+   LANGUAGE = [
+       "all",
+       "en"
+   ]
+
+   TIER = [
+       "all",
+       "iphone",
+       "25",
+       "wav",
+   ]
+
+   ALL_LANGUAGES = False
+   ALL_TIERS = False
+   ```
+
+   Without this it downloads every size and language, about 30 GB. "all" has to stay in both lists: most files are the same for every language. "en" has to stay too, because TSTO Vita only runs in English for now.
+4. **Run it.** Open the folder in File Explorer, click the address bar, type `cmd` and press Enter. Type these two lines, with Enter after each:
+
+   ```
+   py -m pip install requests colorama
+   py downloadDlcs.py
+   ```
+
+   It is done when you can type again. It also takes files for older versions of the game, so it can be more than 800 MB. Stopped halfway? Type the second line again.
+5. **Move the index files.** You now have a folder called `dlc`, and in it another folder called `dlc`. Move all files out of the inner one into the outer one. If you skip this, TSTO Vita says there is no content list.
+6. **Copy it to the Vita.** Copy the whole `dlc` folder into `ux0:data/tsto-vita/`. Don't unpack the `.zip` files.
 
 ### Where the files go
 
@@ -58,7 +109,8 @@ This is what the folder looks like:
 ```
 ux0:data/tsto-vita/
     game.apk        (your APK, 4.69.5)
-    dlc/
+    downloadDlcs.py (only for way 1)
+    dlc/            (way 1 makes this folder for you)
         DLCIndex.zip
         DLCIndex-v4_69_....zip
         package folders/
@@ -145,12 +197,13 @@ All builds are in the [changelog](CHANGELOG.md).
 The most asked ones. There are more on the [website](https://thousandsum4452.github.io/tsto-vita/#questions).
 
 - **The app doesn't start.** Check that kubridge is in `ur0:tai/config.txt`, restart the Vita and try again. Also check that `libshacccg.suprx` is in `ur0:data/`.
-- **It says content is missing.** Open `ux0:data/tsto-vita/missing-content.txt`. Copy the files it names into the `dlc` folder and start again.
+- **It says content is missing.** Open `ux0:data/tsto-vita/missing-content.txt`. Copy the files it names into the `dlc` folder and start again. Or let TSTO Content do it: choose "Get the missing files".
+- **It says there is no content list.** `DLCIndex.zip` isn't in `dlc` itself. The Python script puts it in a second `dlc` folder inside it: move all files out of that one into the first.
 - **Is it frozen?** While the bottom line counts seconds ("Working... 40 s"), it is still busy. Give it time.
 - **My big town is slow or crashes.** Towns with thousands of buildings are the hardest for the Vita, and they are still being worked on. Keep your backup and send the log.
 - **Do I lose anything when I close the app?** Not with **START > Save and close**. If you close it from the LiveArea, it goes back to the last save: at most 30 seconds, or 4 minutes in a very big town.
-- **What are the content files?** The game's own data: the buildings, characters, sounds and so on that the original game downloaded after you installed it. They are `.zip` files: two index files (one is called `DLCIndex.zip`) and 1048 packages, about 773 MB together. Put them all in one folder called `dlc` and don't unpack them. If something is missing, the app writes a list in `ux0:data/tsto-vita/missing-content.txt`.
-- **Where do I get the game's files?** From your own copy of the game. The game files used to test TSTO Vita are personal files and can't be shared. Please don't ask for them. Please don't post them either.
+- **What are the content files?** The game's own data: the buildings, characters, sounds and so on that the original game downloaded after you installed it. They are `.zip` files: two index files (one is called `DLCIndex.zip`) and 1048 packages, about 773 MB together. Don't unpack them. How to get them is under [Get the content files](#get-the-content-files). If something is missing, the app writes a list in `ux0:data/tsto-vita/missing-content.txt`.
+- **Where do I get the game's files?** The APK: from your own copy of the game. The content files: in [one of these two ways](#get-the-content-files). The game files used to test TSTO Vita are personal files and can't be shared. Please don't ask for them. Please don't post them either.
 
 ### Feedback and bugs
 
@@ -180,6 +233,7 @@ A donation is a thank-you for my time. Everyone gets the same downloads, with or
 
 - **Thousandsum4452** makes TSTO Vita, together with **Seppa**, who works on the port.
 - **[Untapped](https://github.com/akajimmy/tsto-untapped)** by **akajimmy** is the project this build is based on. It runs the same game on a PC, and its code and notes showed how the game starts and what it needs. It continues [tstorecomp](https://github.com/sp00nznet/tstorecomp) by **sp00nznet**. Thank you both.
+- **[DLC-Downloader](https://github.com/TappedOutReborn/DLC-Downloader)** by **TappedOutReborn** is the Python script that downloads the content files. TSTO Content does what that script says, without having any of it inside. Thank you for making it, and for keeping it up to date!
 - **[vitaGL](https://github.com/Rinnegatamante/vitaGL)** and vitaShaRK by **Rinnegatamante** draw the picture.
 - kubridge and SceShaccCgExt by bythos14, openal-soft with isage's Vita changes, libdeflate by Eric Biggers, taiHEN by yifanlu, math-neon, zlib and [VitaSDK](https://vitasdk.org/).
 - The letters are Fredoka and Atkinson Hyperlegible Next.
