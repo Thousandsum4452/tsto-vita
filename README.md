@@ -6,7 +6,7 @@ TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked P
 
 **[Visit the website](https://thousandsum4452.github.io/tsto-vita/)** for the same guide with bigger letters.
 
-**[Download TSTO Vita 0.3.8 (alpha)](https://github.com/Thousandsum4452/tsto-vita/releases)**: get the `.vpk` file under "Assets".
+**[Download TSTO Vita 0.3.8 (alpha)](https://github.com/Thousandsum4452/tsto-vita/releases/download/v0.3.8-alpha/tsto-vita-0.3.8-alpha.vpk)**. You get one `.vpk` file. All builds are on the [download page](https://github.com/Thousandsum4452/tsto-vita/releases): click "Assets" there to see the files.
 
 > [!WARNING]
 > **This is a very early version.** Very big towns are slower, and can still crash the game.
@@ -32,7 +32,7 @@ You use a PC to copy your files to the Vita. After that, the game runs on the Vi
 
 ### Get the files ready on your PC
 
-1. **Download the app.** Get the `.vpk` file under "Assets" on the [download page](https://github.com/Thousandsum4452/tsto-vita/releases).
+1. **Download the app.** Download [tsto-vita-0.3.8-alpha.vpk](https://github.com/Thousandsum4452/tsto-vita/releases/download/v0.3.8-alpha/tsto-vita-0.3.8-alpha.vpk).
 2. **Rename your APK.** Rename your APK of version **4.69.5** to `game.apk`. If Windows hides the end of file names, first switch on View, Show, File name extensions in File Explorer.
 3. **Collect your content files.** Make a folder called `dlc` and put your content files in it. Leave the `.zip` files as they are: don't unpack them.
 
