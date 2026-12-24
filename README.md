@@ -2,7 +2,7 @@
 
 # TSTO Vita
 
-TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked PS Vita. It works fully offline: no account, no internet and no PC. The app is free and contains nothing of the game. You bring your own files.
+TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked PS Vita. It works fully offline: no account, no internet and no cloud. The app is free and contains nothing of the game. You bring your own files.
 
 **[Visit the website](https://thousandsum4452.github.io/tsto-vita/)** for the same guide with bigger letters.
 
@@ -17,21 +17,41 @@ TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked P
 
 1. A PS Vita or PS TV that can run homebrew. If yours can't yet, follow [vita.hacks.guide](https://vita.hacks.guide/).
 2. [VitaShell](https://github.com/TheOfficialFloW/VitaShell/releases), to install the app and copy files.
-3. [kubridge](https://github.com/bythos14/kubridge/releases) 0.3 or newer. Put `kubridge.skprx` in `ur0:tai/`, add the line `ur0:tai/kubridge.skprx` under `*KERNEL` in `ur0:tai/config.txt`, then restart the Vita.
+3. [kubridge](https://github.com/bythos14/kubridge/releases) 0.3 or newer. Put `kubridge.skprx` in `ur0:tai/`, add the line `ur0:tai/kubridge.skprx` under `*KERNEL` in `ur0:tai/config.txt`, then restart the Vita. New to this? [Step by step](#installing-kubridge-step-by-step).
 4. `libshacccg.suprx` in `ur0:data/`. The app [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) puts it there for you.
 5. **Your own APK of the game, version 4.69.5.** The app is made for exactly this version. It has to be the Android one with 32-bit ARM code (`armeabi-v7a`).
 6. **Your own content files** of the game: `DLCIndex.zip`, the index for version 4.69 and the packages (1048 of them, about 773 MB).
-7. About 1.1 GB of free space on the memory card, next to your content files.
+7. A PC and a USB cable, to copy the files to your Vita. It also works [over Wi-Fi](#without-a-cable).
+8. About 1.1 GB of free space on the memory card, next to your content files.
 
-This project doesn't contain the APK or the content files, doesn't link to them and can't send them to you.
+This project doesn't contain the APK or the content files, doesn't link to them and can't send them to you. The game files used to test TSTO Vita are personal files and can't be shared. Please don't ask for them.
 
 ## Install
 
-1. Copy the `.vpk` to your Vita and install it with VitaShell.
-2. Make the folder `ux0:data/tsto-vita/` yourself, or start **TSTO Vita** once and it makes the folder for you. It then says "Game files needed". That is normal: press cross to close it.
-3. Copy your APK of version **4.69.5** into that folder and **rename it to `game.apk`**. If your PC hides the `.apk` at the end of file names, name it just `game`.
-4. Make the folder `ux0:data/tsto-vita/dlc/` and copy your content files into it.
-5. Start **TSTO Vita**. The first start sets everything up and takes a few minutes. After that it is faster.
+You use a PC to copy your files to the Vita. After that, the game runs on the Vita by itself: no internet and no cloud.
+
+### Get the files ready on your PC
+
+1. **Download the app.** Get the `.vpk` file under "Assets" on the [download page](https://github.com/Thousandsum4452/tsto-vita/releases).
+2. **Rename your APK.** Rename your APK of version **4.69.5** to `game.apk`. If Windows hides the end of file names, first switch on View, Show, File name extensions in File Explorer.
+3. **Collect your content files.** Make a folder called `dlc` and put your content files in it. Leave the `.zip` files as they are: don't unpack them.
+
+### Copy them to the Vita
+
+4. **Set VitaShell to USB.** Open VitaShell and press START. Set "SELECT button" to USB. "USB device" stays on Memory Card, or choose sd2vita if you play from a microSD card in the game slot. Press circle to go back.
+5. **Connect the Vita.** Connect the Vita to your PC with the USB cable and press SELECT. The Vita now shows up on your PC as a drive. This drive is `ux0:`.
+6. **Copy the app.** Copy the `.vpk` to the drive itself, not into a folder.
+7. **Copy your game files.** Open the folder `data` on the drive and make a folder called `tsto-vita` in it. Copy `game.apk` and the whole `dlc` folder into that folder. Did you start TSTO Vita once before? Then the folder is already there.
+8. **Disconnect.** Wait until everything is copied, eject the drive on your PC, then press circle on the Vita.
+
+### Install and start
+
+9. **Install the app.** In VitaShell, open `ux0:`, go to the `.vpk`, press cross and confirm with cross. You can delete the `.vpk` afterwards.
+10. **Start TSTO Vita.** The first start sets everything up and takes a few minutes. After that it is faster. Does it say "Game files needed"? Then `game.apk` is not in the right place yet.
+
+![The loading screen: a blue player with a bar and the time that is left](docs/pictures/now-opening.png)
+
+### Where the files go
 
 This is what the folder looks like:
 
@@ -48,7 +68,18 @@ The two index files have to be in `dlc` itself. The packages are `.zip` files to
 
 If files are missing, the app says so and writes their names in `ux0:data/tsto-vita/missing-content.txt`.
 
-![The loading screen: a blue player with a bar and the time that is left](docs/pictures/now-opening.png)
+### Without a cable
+
+No cable, or a PS TV? Then use Wi-Fi. In VitaShell, press START and set "SELECT button" to FTP, then press SELECT. Type the address on the screen into an FTP program on your PC, such as WinSCP or FileZilla. Copy the same files to the same folders. This is slower than the cable.
+
+### Installing kubridge, step by step
+
+1. Copy `kubridge.skprx` to the Vita's drive, just like the `.vpk`, and disconnect.
+2. In VitaShell, open `ux0:`, go to `kubridge.skprx`, press triangle and choose Copy. Go to `ur0:tai/`, press triangle and choose Paste.
+3. In `ur0:tai/`, open `config.txt` with cross. Go to the line `*KERNEL`, press triangle and choose "Insert empty line". Press cross on the empty line and type `ur0:tai/kubridge.skprx`.
+4. Press circle and save with cross. Then restart the Vita.
+
+Is there also a `config.txt` in `ux0:tai/`? Then the Vita uses that one, so add the line there.
 
 ## Make a backup first
 
@@ -118,7 +149,7 @@ The most asked ones. There are more on the [website](https://thousandsum4452.git
 - **Is it frozen?** While the bottom line counts seconds ("Working... 40 s"), it is still busy. Give it time.
 - **My big town is slow or crashes.** Towns with thousands of buildings are the hardest for the Vita, and they are still being worked on. Keep your backup and send the log.
 - **Do I lose anything when I close the app?** Not with **START > Save and close**. If you close it from the LiveArea, it goes back to the last save: at most 30 seconds, or 4 minutes in a very big town.
-- **Where do I get the game's files?** From your own copy of the game. Please don't ask for them here, and don't post them.
+- **Where do I get the game's files?** From your own copy of the game. The game files used to test TSTO Vita are personal files and can't be shared. Please don't ask for them. Please don't post them either.
 
 ### Report a bug
 
