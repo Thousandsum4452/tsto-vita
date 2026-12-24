@@ -4,12 +4,28 @@
 
 ## Coming next
 
-- More speed in very big towns.
+- Shorter stops when you move buildings in a very big town.
+- Opening a very big town faster.
 - A way to skip time.
+
+## 0.3.8 (24 December 2026)
+
+Tried on a real Vita in the biggest test town (8,700 buildings), for about 7 minutes of play: 24 frames a second on average, between 14 and 32. Before, it was 7 to 9. It didn't crash, and every save worked.
+
+- The biggest towns run about three times as fast.
+- Performance mode: in very big towns the picture goes first, and people and animations take bigger steps. It is on from the start. START > Performance mode.
+- Very big towns no longer drop to 1 frame a second after some quests. (Found and fixed on the PC test setup.)
+- A very big town is saved when you pause for a moment or close the START menu, and at the latest every 4 minutes. Before, each save stopped the game for up to a second, every 30 seconds. Close with START > Save and close, so that nothing is lost.
+
+Still to do: in a very big town, turning or putting down a building stops the picture for 2 to 3 seconds, and leaving the edit mode for about 10. Opening it takes almost 2 minutes.
+
+## 0.3.7 (23 December 2026)
+
+- Very big towns have all their sounds again, such as those of places and the music of events.
 
 ## 0.3.6 (23 December 2026)
 
-- Big towns no longer get slower and slower at places with many different buildings, for example after a quest that moves the map.
+- Far less is read from the memory card while you play in a big town.
 - What you did last in a very big town is saved when you close it.
 
 ## 0.3.5 (23 December 2026)

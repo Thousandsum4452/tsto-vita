@@ -685,6 +685,7 @@ typedef struct {
 	GLboolean scratch;
 #endif
 	GLboolean mapped;
+	void *user; // TSTO: whatever belongs to it for who made it (vglBufferUser)
 } vbo;
 
 // VAO struct

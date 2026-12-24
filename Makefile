@@ -7,7 +7,7 @@ TITLE_ID   = TSTO00001
 APP_NAME   = tsto-vita
 APP_SHORT  = TSTO Vita
 APP_TITLE  = TSTO Vita (test build)
-APP_VER    = 00.36
+APP_VER    = 00.38
 VITASDK   ?= /usr/local/vitasdk
 PREFIX     = $(VITASDK)/bin/arm-vita-eabi
 CC         = $(PREFIX)-gcc
@@ -15,7 +15,7 @@ CXX        = $(PREFIX)-g++
 BIN        = $(VITASDK)/bin
 
 SRCS = $(wildcard src/core/*.c) $(wildcard src/loader/*.c) $(wildcard src/android/*.c) $(wildcard src/jni/*.c) \
-       $(wildcard src/game/*.c) $(wildcard src/gfx/*.c) src/audio/al_syms.c \
+       $(wildcard src/game/*.c) $(wildcard src/gfx/*.c) $(wildcard src/audio/*.c) \
        $(wildcard src/setup/*.c) $(wildcard src/server/*.c) $(wildcard src/content/*.c) $(wildcard src/ui/*.c) $(wildcard src/platform/vita/*.c)
 ASMS = src/loader/trampoline.S src/android/setjmp.S src/game/patches.S
 # libdeflate (libs/libdeflate, MIT): only what unpacks
@@ -31,9 +31,13 @@ CFLAGS  = -O2 -g -Wall -Wextra -Wno-format-truncation -Wno-unused-parameter -ffu
 LDFLAGS = -Wl,-q -Wl,--gc-sections -Wl,-u,sceUserMainThreadStackSize -Wl,--no-warn-execstack -Wl,-z,nocopyreloc \
           -Wl,--defsym,__sce_headroom=0x2000
 LIBS    = -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub -lSceShaccCg_stub -lSceKernelDmacMgr_stub \
-          -lopenal -lkubridge_stub -lSceGxm_stub -lSceDisplay_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub \
+          $(OPENAL) -lkubridge_stub -lSceGxm_stub -lSceDisplay_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub \
           -lSceAudioIn_stub -lSceAppMgr_stub -lSceAppUtil_stub -lScePower_stub -lSceRtc_stub -lSceSysmodule_stub \
           -lSceCommonDialog_stub -lSceIme_stub -lSceLibKernel_stub -lstdc++ -lz -lpthread -lm -lc
+
+# OpenAL Soft from the VitaSDK, but its memory comes from src/audio/sound_memory.c
+OPENAL    = build/libopenal.a
+SOUND_MEMORY = malloc calloc realloc free strdup aligned_alloc
 
 # vitaGL (libs/vitaGL, LGPL-3, our changes in libs/vitaGL/TSTO-CHANGES.md): built from source with its checks on, so that
 # a failed shader or a wrong call is a line in log.txt instead of a crash
@@ -67,7 +71,11 @@ build/vitagl/%.cpp.o: $(VGL)/%.cpp
 	@mkdir -p $(dir $@)
 	$(CXX) $(filter-out -Wno-incompatible-pointer-types,$(VGL_FLAGS)) -fexceptions -std=gnu++11 -c $< -o $@
 
-build/$(APP_NAME).elf: $(OBJS) $(VGL_OBJS) Makefile
+$(OPENAL): $(VITASDK)/arm-vita-eabi/lib/libopenal.a Makefile
+	@mkdir -p $(dir $@)
+	$(PREFIX)-objcopy $(foreach f,$(SOUND_MEMORY),--redefine-sym $(f)=sound_$(f)) $< $@
+
+build/$(APP_NAME).elf: $(OBJS) $(VGL_OBJS) $(OPENAL) Makefile
 	$(CC) $(CFLAGS) $(LDFLAGS) $(OBJS) $(VGL_OBJS) $(LIBS) -o $@
 	@$(PREFIX)-nm $@ | grep -q ' sceUserMainThreadStackSize$$' || { rm -f $@; echo "the main thread's stack size got lost in the link"; exit 1; }
 

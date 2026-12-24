@@ -2,6 +2,7 @@
 #include "bench_gl.h"
 #include "gpu.h"
 #include "../../src/core/log.h"
+#include "../../src/gfx/batch.h"
 #include "../../src/gfx/gl_vita.h"
 #include "../../src/gfx/shaders.h"
 #include "../../src/platform/memory.h"
@@ -16,6 +17,7 @@ extern const SymEntry g_gl_vita_syms[];
 void bench_gl_register(void) {
     sym_override_table(g_gl_vita_syms);
     sym_override_table(g_shader_syms);
+    batch_install();
 }
 
 void bench_gl_start(void) {
@@ -31,6 +33,7 @@ static uint32_t g_drawn_most;
 void bench_gl_frame(void) {
     static uint64_t last;
     static int n, every = -1;
+    batch_end_frame();
     if (every < 0) every = getenv("BENCH_PICTURES") ? atoi(getenv("BENCH_PICTURES")) : 0;
     extern uint8_t *circular_data_pool[], *circular_data_pool_ptr[];         // vitaGL's room for what is drawn in one frame
     extern int vgl_circular_idx;

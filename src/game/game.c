@@ -9,6 +9,7 @@
 #include "donuts.h"
 #include "events.h"
 #include "faraway.h"
+#include "farsigns.h"
 #include "history.h"
 #include "names.h"
 #include "order.h"
@@ -19,18 +20,28 @@
 #include "unseen.h"
 #include "pace.h"
 #include "pad.h"
+#include "packed.h"
 #include "pages.h"
+#include "pictures.h"
+#include "sounds.h"
 #include "patches.h"
 #include "roads.h"
+#include "saves.h"
 #include "scripts.h"
 #include "signatures.h"
 #include "speed.h"
 #include "spots.h"
+#include "steps.h"
 #include "texts.h"
+#include "tiles.h"
+#include "crowd.h"
+#include "edges.h"
 #include "unpack.h"
 #include "values.h"
+#include "view.h"
 #include "../android/bionic.h"
 #include "../core/log.h"
+#include "../core/settings.h"
 #include "../jni/java_side.h"
 #include "../loader/so_loader.h"
 #include "../platform/platform.h"
@@ -88,13 +99,24 @@ bool game_load(const GameSetup *s) {
     history_apply(mods[2]);
     order_apply(mods[2]);
     buildings_apply(mods[2]);
+    view_apply(mods[2], s->width, s->height);
     faraway_apply(mods[2]);
     shapes_apply(mods[2]);
     unseen_apply(mods[2]);
+    steps_apply(mods[2]);
     pages_apply(mods[2]);
+    packed_apply(mods[2]);
+    pictures_apply(mods[2]);
+    sounds_apply(mods[2]);
     pace_apply(mods[2]);
+    saves_apply(mods[2]);
     spots_apply(mods[2]);
     signs_apply(mods[2]);
+    farsigns_apply(mods[2]);
+    tiles_apply(mods[2]);
+    crowd_apply(mods[2]);
+    edges_apply(mods[2]);
+    game_performance();
     hud_apply(mods[2], s->width, s->height);
     pad_apply(mods[2], s->width, s->height);
     donuts_apply(mods[2]);
@@ -207,6 +229,11 @@ bool game_start(void) {
 int game_width(void) { return g_setup.width; }
 int game_height(void) { return g_setup.height; }
 // Another size for the game's screen, before there is a town: what it makes from then on is laid out for that
+void game_performance(void) {
+    const bool on = settings_number("performance", 1) != 0;
+    pace_fast(on);
+    faraway_reach(on);
+}
 void game_resize(int width, int height) {
     if (width == g_setup.width && height == g_setup.height) return;
     g_setup.width = width;
@@ -247,6 +274,8 @@ void game_frame(void) {
     buildings_new_frame();
     speed_new_frame();
     unseen_frame();
+    view_new_frame();
+    pictures_new_frame();
     jni_push_frame();
     int video = java_take_video_answer();         // a video the game asked for has ended (java_side.c)
     if (video >= 0) jni_call_static(SCORPIO, "videoCompleteCallback", "(Z)V", NULL, video);
@@ -268,6 +297,7 @@ static bool on_login_box(int x, int y) { return !town_in_play() && x < 215 && y 
 
 void game_touch(int action, int id, int x, int y) {
     if (id < 0 || id >= MAX_POINTERS) return;
+    saves_busy();
     if (on_login_box(x, y)) { x = g_setup.width / 2; y = g_setup.height / 2; }
     jni_push_frame();
     if (action == 0) {

@@ -30,6 +30,7 @@ The bench builds the same files for the PC (`bench/build.sh`, `real_gl`).
 | `source/draw.c`, `lacks_memory` (0.3.4) | a drawing whose buffer got no memory is left out: the graphics chip would read from address 0, and that takes the whole console down |
 | `source/utils/gpu_utils.c` (0.3.4) | memory for a buffer: `vgl_out_of_memory()` is asked before it gives up, as for pictures |
 | `source/draw.c`, `glDrawElements` (0.2.9) | drawing nothing (count 0) is no error |
+| `source/buffers.c`, `vglBufferPointer`, `vglBufferUser`, and `user` in `vbo` (`source/shared.h`) (0.3.8) | where a buffer lies, and one word that belongs to who made it: `src/gfx/batch.c` reads the corners of the game's drawings and keeps a copy of small buffers there |
 
 To take a newer vitaGL: replace `source/`, make these changes again, then `GPU=1 bench/run.sh` and
 `tests/run_bench.sh` (the graphics test covers each of them).

@@ -6,3 +6,4 @@ build/
 *.apk
 *.so
 init-meta.txt
+__pycache__/

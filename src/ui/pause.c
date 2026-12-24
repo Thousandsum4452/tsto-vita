@@ -18,8 +18,8 @@ ScreenSize pause_game_size(void) { return g_sizes[size_set()].size; }
 ScreenSize pause_picture_size(void) { return sharp_set() ? g_sizes[0].size : pause_game_size(); }
 
 // The rows of MAIN. In the game all but BACK; before it only those that make sense there
-enum { GO_ON, BACK, WHICH_EVENT, GET_DONUTS, BUTTONS, SCREEN, PICTURE, SIZE, TIPS, FPS, LOOK, OTHER_TOWN, CLOSE, ITEMS };
-static const uint8_t g_signs[ITEMS] = { UI_GO_ON, UI_GO_ON, UI_EVENT, UI_DONUT, UI_CONTROLS, UI_TOUCH, UI_PICTURE, UI_SIZE, UI_TIPS, UI_FPS, UI_LOOK, UI_TOWN, UI_CLOSE };
+enum { GO_ON, BACK, WHICH_EVENT, GET_DONUTS, BUTTONS, SCREEN, PICTURE, PERFORMANCE, SIZE, TIPS, FPS, LOOK, OTHER_TOWN, CLOSE, ITEMS };
+static const uint8_t g_signs[ITEMS] = { UI_GO_ON, UI_GO_ON, UI_EVENT, UI_DONUT, UI_CONTROLS, UI_TOUCH, UI_PICTURE, UI_FPS, UI_SIZE, UI_TIPS, UI_FPS, UI_LOOK, UI_TOWN, UI_CLOSE };
 static uint8_t g_items[ITEMS];                   // what is in which row
 static bool g_before;                            // no town is open yet
 typedef enum { MAIN, EVENT, CONTROLS, STICKS, RESTART, PAGES } PageName;
@@ -98,6 +98,7 @@ static void fill(void) {                         // the rows, as things are now
     ITEM(BUTTONS, "Controls", "which button does what");
     ITEM(SCREEN, "Screen buttons", pad_cross_wanted() ? "D-pad" : "touch");
     ITEM(PICTURE, "Picture", sharp_set() ? "sharp" : "less work for the Vita");
+    ITEM(PERFORMANCE, "Performance mode", settings_number("performance", 1) ? "on" : "off");
     ITEM(SIZE, "The game's buttons", g_sizes[size_set()].name);
     ITEM(TIPS, "Control tips", settings_number("tips", 1) ? "on" : "off");
     ITEM(FPS, "Frame counter", settings_number("show-fps", 0) ? "on" : "off");
@@ -187,6 +188,7 @@ static PauseAnswer press_main(unsigned in) {
     switch (item) {
     case SCREEN: pad_cross_want(!pad_cross_wanted()); return PAUSE_STAYS;
     case PICTURE: turn("sharp-picture", sharp_set()); return PAUSE_STAYS;
+    case PERFORMANCE: turn("performance", settings_number("performance", 1) != 0); return PAUSE_STAYS;
     case SIZE: settings_set_number("buttons", (size_set() + (in & UI_IN_LEFT ? SIZES - 1 : 1)) % SIZES); return PAUSE_STAYS;
     case TIPS: turn("tips", settings_number("tips", 1) != 0); return PAUSE_STAYS;
     case LOOK: {

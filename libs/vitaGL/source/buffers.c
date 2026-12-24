@@ -345,6 +345,7 @@ inline __attribute__((always_inline)) void glGenBuffers(GLsizei n, GLuint *res) 
 		gpu_buf->size = 0;
 		gpu_buf->last_frame = OBJ_NOT_USED;
 		gpu_buf->mapped = GL_FALSE;
+		gpu_buf->user = NULL;
 		res[i] = (GLuint)gpu_buf;
 	}
 }
@@ -622,6 +623,16 @@ inline void *glMapNamedBuffer(GLuint buffer, GLenum access) {
 
 	gpu_buf->mapped = GL_TRUE;
 	return gpu_buf->ptr;
+}
+
+// TSTO: where a buffer lies, to read from it or to write into a part that isn't drawn from. Nothing else changes (glMapBuffer forgets that it is in use)
+void *vglBufferPointer(GLuint buffer, int *size) {
+	if (size)
+		*size = buffer ? ((vbo *)buffer)->size : 0;
+	return buffer ? ((vbo *)buffer)->ptr : NULL;
+}
+void **vglBufferUser(GLuint buffer) {
+	return buffer ? &((vbo *)buffer)->user : NULL;
 }
 
 void *glMapBuffer(GLenum target, GLenum access) {

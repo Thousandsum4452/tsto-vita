@@ -6,6 +6,7 @@
 int bench_width = 960, bench_height = 544, bench_real_width = 960, bench_real_height = 544;
 #include "../bench/gpu/gpu.h"
 #include "../src/core/log.h"
+#include "../src/gfx/batch.h"
 #include "../src/gfx/gl_vita.h"
 #include "../src/gfx/shaders.h"
 #include "../src/loader/symbols.h"
@@ -34,7 +35,7 @@ GL(void, EnableVertexAttribArray, unsigned); GL(void, DrawElements, unsigned, in
 GL(void, Clear, unsigned); GL(void, GenTextures, int, unsigned *); GL(void, BindTexture, unsigned, unsigned); GL(void, TexParameterf, unsigned, unsigned, float);
 GL(void, TexImage2D, unsigned, int, int, int, int, int, unsigned, unsigned, const void *); GL(void, GetIntegerv, unsigned, int *);
 GL(void, TexSubImage2D, unsigned, int, int, int, int, int, unsigned, unsigned, const void *); GL(void, DisableVertexAttribArray, unsigned);
-GL(void, GenBuffers, int, unsigned *); GL(void, BindBuffer, unsigned, unsigned); GL(void, BufferData, unsigned, int, const void *, unsigned);
+GL(void, BlendFunc, unsigned, unsigned); GL(void, Enable, unsigned); GL(void, Disable, unsigned); GL(void, GenBuffers, int, unsigned *); GL(void, BindBuffer, unsigned, unsigned); GL(void, BufferData, unsigned, int, const void *, unsigned);
 
 static void find_functions(void) {
 #define FIND(name) do { *(void **)&name = sym_lookup("gl" #name); if (!name) { printf("FAIL: the game has no gl" #name "\n"); exit(1); } } while (0)
@@ -42,7 +43,7 @@ static void find_functions(void) {
     FIND(BindAttribLocation); FIND(LinkProgram); FIND(GetProgramiv); FIND(GetUniformLocation); FIND(UseProgram); FIND(UniformMatrix4fv);
     FIND(Uniform4fv); FIND(Uniform1f); FIND(Uniform1i); FIND(VertexAttribPointer); FIND(EnableVertexAttribArray); FIND(DrawElements);
     FIND(ClearColor); FIND(Clear); FIND(GenTextures); FIND(BindTexture); FIND(TexParameterf); FIND(TexImage2D); FIND(GetIntegerv);
-    FIND(TexSubImage2D); FIND(DisableVertexAttribArray); FIND(GenBuffers); FIND(BindBuffer); FIND(BufferData);
+    FIND(BlendFunc); FIND(Enable); FIND(Disable); FIND(TexSubImage2D); FIND(DisableVertexAttribArray); FIND(GenBuffers); FIND(BindBuffer); FIND(BufferData);
 }
 
 // The game's two files are EA's, so they are not here. shaders.c takes an empty text for them too: a file the game
@@ -153,6 +154,70 @@ static bool is_colour(int x, int y, int r, int g, int b) {
 }
 
 static bool there(const char *path) { FILE *f = fopen(path, "rb"); if (f) fclose(f); return f; }
+
+// A full screen as the town has it: hundreds of pictures from a few pages, one over the other, some outside the screen. Drawn as the game draws them
+// they are joined (batch.c); as strips they can't be. Both have to look the same, also when the buffer for what is joined begins from the start again
+enum { MANY = 900 };
+static void many(unsigned p, const unsigned pages[3], unsigned seed, bool joined) {
+    static const uint16_t order[6] = { 0, 1, 2, 2, 1, 3 }, strip[4] = { 0, 1, 2, 3 };
+    ClearColor(0, 0, 1, 1);
+    Clear(0x4100);
+    UseProgram(p);
+    Uniform1i(GetUniformLocation(p, "diffuseTexture"), 0);
+    BlendFunc(1, 0x0303);
+    Enable(0x0BE2);
+    for (unsigned i = 1; i <= 2; i++) EnableVertexAttribArray(i);
+    DisableVertexAttribArray(3);
+#define RANDOM(n) ((float)((seed = seed * 1103515245u + 12345u) >> 16 & 0x7fff) * (n) / 32768)
+    for (int i = 0; i < MANY; i++) {
+        const float x = RANDOM(1200) - 120, y = RANDOM(700) - 80, w = 8 + RANDOM(60), h = 8 + RANDOM(60), way = RANDOM(1) < 0.5f ? -1 : 1;
+        const float place[16] = { way * 2 * w / 960, 0, 0, x / 480 - 1, 0, -2 * h / 544, 0, 1 - y / 272, 0, 0, 1, 0, 0, 0, 0, 1 };
+        const float colour[4] = { 1, RANDOM(1) < 0.1f ? 0.5f : 1, 1, 1 };
+        Vertex v[4];
+        for (int k = 0; k < 4; k++) v[k] = (Vertex){ (float)(k & 1), (float)(k >> 1), 0, (float)(k & 1), (float)(k >> 1), { 255, 255, 255, 255 } };
+        BindTexture(0x0DE1, pages[(int)RANDOM(3)]);
+        UniformMatrix4fv(GetUniformLocation(p, "matWorldViewProj"), 1, 0, place);
+        Uniform4fv(GetUniformLocation(p, "diffuseColour"), 1, colour);
+        VertexAttribPointer(1, 3, 0x1406, 0, sizeof(Vertex), &v[0].x);
+        VertexAttribPointer(2, 2, 0x1406, 0, sizeof(Vertex), &v[0].u);
+        if (joined) DrawElements(4, 6, 0x1403, order); else DrawElements(5, 4, 0x1403, strip);
+    }
+    Disable(0x0BE2);
+}
+static void test_many(unsigned p, const char *path) {
+    static uint8_t first[sizeof g_picture];
+    unsigned pages[3];
+    GenTextures(3, pages);
+    for (int k = 0; k < 3; k++) {
+        static uint16_t pixels[16 * 16];
+        for (int i = 0; i < 256; i++) pixels[i] = (uint16_t)((i % 16 + i / 16) % 5 == 0 ? 0 : k == 0 ? 0xf00f : k == 1 ? 0x0f0f : (i * 16 & 0xfff0) | 0xf);
+        BindTexture(0x0DE1, pages[k]);
+        TexParameterf(0x0DE1, 0x2801, 0x2600);
+        TexParameterf(0x0DE1, 0x2800, 0x2600);
+        TexImage2D(0x0DE1, 0, 0x1908, 16, 16, 0, 0x1908, 0x8033, pixels);
+    }
+    batch_count();
+    for (unsigned frame = 0; frame < 32; frame++) {                          // (the buffer is full after 14)
+        const bool look = frame % 3 == 0;
+        if (look) gpu_want_picture(path);
+        many(p, pages, frame + 1, true);
+        bench_gl_frame();
+        if (!look) continue;
+        take_picture();
+        memcpy(first, g_picture, sizeof first);
+        gpu_want_picture(path);
+        many(p, pages, frame + 1, false);
+        bench_gl_frame();
+        take_picture();
+        int others = 0;
+        for (size_t i = 0; i < sizeof first; i++) others += abs(first[i] - g_picture[i]) > 2;
+        CHECK(!others);
+        if (others) printf("frame %u: %d numbers are others\n", frame, others);
+    }
+    const BatchCount c = batch_count();
+    CHECK(c.left_out > 32 * MANY / 20 && c.joined + c.left_out == 32 * MANY && c.calls * 2 < c.joined && !c.too_many);
+    printf("%u drawings: %u joined in %u calls, %u outside\n", c.drawings, c.joined, c.calls, c.left_out);
+}
 
 // The game thinks of a smaller screen than its picture has: parts of it that touch still touch, and all of it is all of it
 static void test_screen(void) {
@@ -295,6 +360,9 @@ int main(int argc, char **argv) {
     }
     take_picture();
     CHECK(is_colour(200, 50, 255, 0, 0));
+    BindTexture(0x0DE1, t);
+
+    test_many(texture, path);
     BindTexture(0x0DE1, t);
 
     // The compiler gives nothing back any more, as on the Vita in 0.2.4: a program that isn't there draws nothing

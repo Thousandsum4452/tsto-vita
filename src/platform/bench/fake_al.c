@@ -7,6 +7,7 @@ static unsigned g_next = 1;
 static int g_dev, g_ctx;
 FakeAlStats g_fake_al;
 
+void alGetBufferi(unsigned b, int p, int *v) { (void)b; (void)p; *v = 1; }
 void alBufferData(unsigned b, int f, const void *d, int n, int r) { (void)b; (void)f; (void)d; (void)r; g_fake_al.bytes += (unsigned long)n; }
 void alDeleteBuffers(int n, const unsigned *b) { (void)n; (void)b; }
 void alDeleteSources(int n, const unsigned *s) { (void)n; (void)s; }

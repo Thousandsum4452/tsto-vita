@@ -16,6 +16,7 @@
 #include "game.h"
 #include "faraway.h"
 #include "hud.h"
+#include "saves.h"
 #include "signs.h"
 #include "spots.h"
 #include "touch.h"
@@ -637,6 +638,7 @@ void pad_frame(const PadState *all) {
 
     const float lx = stick_push(WAY_MAP, now->left_x), ly = stick_push(WAY_MAP, now->left_y), rx = stick_push(WAY_POINTER, now->right_x), ry = stick_push(WAY_POINTER, now->right_y);
     const bool used = (now->held & ~(1u << PAD_START | select)) || at_release || lx || ly || rx || ry;
+    if (used) saves_busy();
     if (!g_pad.on && !used && !pad_cross_wanted() && ms - learned < 500) return;
 
     g_n = spots_find(g_spots, (int)(sizeof g_spots / sizeof *g_spots));

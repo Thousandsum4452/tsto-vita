@@ -12,6 +12,7 @@
 // that take the place of UberShader.fsh for some things in the town. An effect that can't be made is left out: the
 // thing is then drawn with the plain shader.
 #include "shaders.h"
+#include "batch.h"
 #include "../android/bionic.h"
 #include "../core/log.h"
 #include "../core/work.h"
@@ -343,7 +344,7 @@ static void get_shader(GLuint s, GLenum what, GLint *out) {
 }
 
 // The program whose shaders come from the game's own text, and the attributes named for the program at hand
-static struct { GLuint program; unsigned what; } g_own_text;
+static struct { GLuint program; unsigned what; } g_own_text, g_ours;           // g_ours: made of the shaders above
 static struct { GLuint program; int n; struct { GLuint index; char name[32]; } a[8]; } g_named;
 
 static void attach_pair(GLuint program, const GameShader *v, const GameShader *f) {
@@ -355,6 +356,8 @@ static void attach_pair(GLuint program, const GameShader *v, const GameShader *f
         LOGI("gl", "the game draws with: %s", name);
         glAttachShader(program, ov);
         glAttachShader(program, of);
+        g_ours.program = program;
+        g_ours.what = f->what;
         return;
     }
     LOGI("gl", "the game draws with its own shader text: %s", name);
@@ -418,6 +421,8 @@ static void link_program(GLuint p) {
             if (ok) LOGW("gl", "that text can't be made into a shader: the plain one is used");
         }
     }
+    if (ok && g_ours.program == p && !(g_ours.what & SECOND_TEXTURE)) batch_program(p, g_ours.what & TEXTURE, g_ours.what & VERTEX_COLOUR);
+    if (g_ours.program == p) g_ours.program = 0;
     if (own) g_own_text.program = 0;
     if (!ok) LOGE("gl", "program %u could not be made: what it draws stays away", p);    // see glUseProgram in vitaGL
 }

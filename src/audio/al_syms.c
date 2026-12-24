@@ -1,11 +1,14 @@
 // The game's OpenAL imports. On the Vita they go to openal-soft, on the bench to a silent stand-in
 // (src/platform/bench/fake_al.c). Functions with float arguments get softfp wrappers.
 // Generated once from tools/imports_needed.txt; edit by hand from now on.
+#include "sound_memory.h"
 #include "../android/bionic.h"
 #include "../core/log.h"
 #include "../core/work.h"
+#include "../platform/platform.h"
 
 void alBufferData(unsigned, int, const void*, int, int);
+void alGetBufferi(unsigned, int, int*);
 void alDeleteBuffers(int, const unsigned*);
 void alDeleteSources(int, const unsigned*);
 void alDistanceModel(int);
@@ -46,6 +49,15 @@ void alcSuspendContext(void*);
 static void buffer_data(unsigned buffer, int format, const void *data, int size, int rate) {
     uint64_t begun = work_begin();
     alBufferData(buffer, format, data, size, rate);
+    int there = 0;
+    alGetBufferi(buffer, 0x2004 /* AL_SIZE */, &there);
+    if (size > 0 && !there) {                    // the game starts the sound again then, and again: see sound_memory.c
+        static unsigned times;
+        const SoundMemory m = sound_memory();
+        times++;
+        if (!(times & (times - 1))) LOGE("sound", "a sound of %d KB was refused (%u times by now; the sounds have %u KB, and %u KB from elsewhere)", size >> 10, times, (unsigned)(m.used >> 10), (unsigned)(m.elsewhere >> 10));
+        if (!work_is_main_thread()) plat_sleep_ms(100);                     // (its own thread: then not as fast as the card can)
+    }
     work_end(WORK_SOUNDS, begun, size > 0 ? (size_t)size : 0);
 }
 

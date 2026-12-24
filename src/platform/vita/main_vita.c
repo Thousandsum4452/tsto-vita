@@ -26,7 +26,9 @@
 #include "../../game/game.h"
 #include "../../game/gameicons.h"
 #include "../../game/pad.h"
+#include "../../game/saves.h"
 #include "../../game/touch.h"
+#include "../../gfx/batch.h"
 #include "../../gfx/gl_vita.h"
 #include "../../gfx/shaders.h"
 #include "../../jni/java_side.h"
@@ -52,7 +54,7 @@
 #include <sys/stat.h>
 #include <vitaGL.h>
 
-#define APP_VERSION "0.3.6 (alpha)"
+#define APP_VERSION "0.3.8 (alpha)"
 
 int _newlib_heap_size_user = HEAP_MB << 20;     // (how the memory is shared out: memory.h)
 // The game starts and draws on this thread (30 KB of stack are enough for it on the bench), and the Vita's shader compiler
@@ -297,6 +299,8 @@ static MenuAnswer open_menu(void) {
     MenuAnswer a = menu_pause();
     sound_waits(false);
     watch_pause(false);
+    game_performance();
+    saves_soon();
     return a;
 }
 
@@ -329,6 +333,7 @@ static MenuAnswer run(void) {
         overlay_show(&view, game_width(), game_height(), menu_is_open() || settings_number("tips", 1) != 0);
         game_watch_memory();
         game_frame();
+        batch_end_frame();
         watch_drawn();
         vglSwapBuffers(GL_FALSE);
         work_frame((uint32_t)(plat_us() - begun));
@@ -417,6 +422,7 @@ int main(void) {
     sym_register_table(g_al_syms);
     sym_override_table(g_gl_vita_syms);
     sym_override_table(g_shader_syms);
+    batch_install();
     JavaConfig jc = { .width = game.width, .height = game.height, .language = "en", .country = "US" };
     java_configure(&jc);
     jni_init();

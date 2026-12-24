@@ -62,6 +62,8 @@ static void test_pause(void) {
     CHECK(pause_at("The game's buttons") && !strcmp(value(), "big") && pause_do(UI_IN_RIGHT) == PAUSE_STAYS && !strcmp(value(), "very big") && pause_game_size().width == 640);
     CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && pause_game_size().width == 960 && pause_do(UI_IN_LEFT) == PAUSE_STAYS && pause_do(UI_IN_LEFT) == PAUSE_STAYS && !strcmp(value(), "big"));
     CHECK(pause_at("Control tips") && !strcmp(value(), "on") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(value(), "off") && pause_do(UI_IN_YES) == PAUSE_STAYS && settings_number("tips", 0));
+    CHECK(pause_at("Performance mode") && !strcmp(value(), "on") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(value(), "off") && !settings_number("performance", 1));
+    CHECK(pause_do(UI_IN_LEFT) == PAUSE_STAYS && settings_number("performance", 0) == 1 && !strstr(pause_now()->hint, "restart"));
     CHECK(pause_at("Frame counter") && pause_do(UI_IN_YES) == PAUSE_STAYS && settings_number("show-fps", 0) == 1 && pause_do(UI_IN_BACK) == PAUSE_GOES_ON);
     // an event: it comes with a restart, which is asked for
     pause_open();

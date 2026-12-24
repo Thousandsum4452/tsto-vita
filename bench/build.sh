@@ -7,14 +7,14 @@ BENCH_ZLIB=${BENCH_ZLIB:-/tmp/tsto-bench/zlib}
 command -v $CC > /dev/null && command -v qemu-arm > /dev/null || { echo "first: apt-get install gcc-arm-linux-gnueabihf qemu-user"; exit 1; }
 [ -f "$BENCH_ZLIB/lib/libz.a" ] || sh tools/sdk/bench_zlib.sh "$BENCH_ZLIB"
 
-CFLAGS="-O1 -g -Wall -Wextra -Wno-format-truncation -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I$BENCH_ZLIB/include"
+CFLAGS="-${OPTIMIZE:-O1} -mfpu=neon -g -Wall -Wextra -Wno-format-truncation -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I$BENCH_ZLIB/include"
 LIBS="$BENCH_ZLIB/lib/libz.a -lpthread -lm"
 CORE="src/core/log.c src/core/work.c src/core/settings.c src/core/tidy.c src/core/crash.c src/core/fmt.c src/loader/so_loader.c src/loader/symbols.c src/loader/trampoline.S src/platform/bench/plat_bench.c"
 ANDROID="$(ls src/android/*.c) src/android/setjmp.S"
 CONTENT="$(ls src/content/*.c) src/server/content.c src/setup/zip.c"
 DEFLATE="libs/libdeflate/lib/deflate_decompress.c libs/libdeflate/lib/utils.c"
 GAME="$DEFLATE $(ls src/setup/*.c) $(ls src/content/*.c) $(ls src/server/*.c) $(ls src/game/*.c) $(ls src/game/*.S) $(ls src/ui/*.c) $(ls src/jni/*.c)
-      src/gfx/gl_syms.c src/audio/al_syms.c src/platform/bench/fake_al.c"
+      src/gfx/gl_syms.c src/audio/al_syms.c src/audio/sound_memory.c src/platform/bench/fake_al.c"
 FAKE_GL=src/platform/bench/fake_gl.c
 
 # The other graphics: the real vitaGL (libs/vitaGL) on a stand-in for the Vita's chip (bench/gpu), as a library in
@@ -40,7 +40,7 @@ real_gl() {
     REAL_GL_OBJECTS=""
     local menu=""
     [ -n "$MENU" ] && menu="src/platform/vita/menu.c src/platform/vita/watch.c src/platform/vita/screen.c"
-    for f in bench/gpu/*.c src/gfx/shaders.c src/gfx/gl_vita.c $menu; do
+    for f in bench/gpu/*.c src/gfx/shaders.c src/gfx/gl_vita.c src/gfx/batch.c $menu; do
         [ -z "$MENU" ] && [ "$f" = bench/gpu/console.c ] && continue
         o="$out/gpu_$(basename "$f").o"
         $CC $REAL_GL_FLAGS -Wall -Wextra -Wno-format-truncation -DUI_FOLDER=\"$PWD/ui/\" -c "$f" -o "$o" || return 1

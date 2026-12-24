@@ -7,6 +7,7 @@
 // Nearly always a file is wanted as a whole. Then it is unpacked here in one go, straight to where the game wants it, by
 // libdeflate (libs/libdeflate), which is made for that. Everything else goes the game's own way.
 #include "unpack.h"
+#include "packed.h"
 #include "../core/log.h"
 #include "../core/work.h"
 #include "../platform/platform.h"
@@ -14,27 +15,6 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-
-// The game's file objects, as far as they are used here
-enum { DO_READ = 2, DO_SEEK = 19 };                                          // places in their table of functions
-typedef struct { uintptr_t *functions; } GameFile;
-typedef struct { uint32_t name[2], offset; uint16_t method, unused; uint32_t crc, packed_size, size; } ZipEntry;
-typedef struct { uint32_t a[8]; GameFile *file; } Package;
-typedef struct {
-    uintptr_t *functions;
-    uint32_t a[2], at;                           // at: in the unpacked file
-    uint32_t b[3];
-    uint8_t open, c[3];
-    uint32_t zlib[14];
-    uint32_t d[2];
-    Package *package;
-    ZipEntry *entry;
-    void *input;                                 // what zlib still has to unpack
-    uint32_t packed_at;                          // how much of the packed file has been read
-} PackedFile;
-_Static_assert(offsetof(PackedFile, open) == 28 && offsetof(PackedFile, package) == 96 && offsetof(PackedFile, entry) == 100 &&
-               offsetof(PackedFile, packed_at) == 108 && offsetof(Package, file) == 32 && offsetof(ZipEntry, size) == 24, "the game's layout");
-enum { DEFLATED = 8 };
 
 typedef uint32_t (*Read)(PackedFile *f, void *to, uint32_t n);
 static Read g_read;

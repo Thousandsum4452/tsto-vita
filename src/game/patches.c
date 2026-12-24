@@ -113,6 +113,14 @@ bool patches_game_log(const SoModule *scorpio) {
     return true;
 }
 
+// ---- the sounds' thread ends ------------------------------------------------------------------------------
+// When a town is opened the game makes its player of sounds anew. The old one's thread says "I am done" and only then looks into the player whether it has to delete it
+// itself. By then who waited for it has deleted it: the thread reads from freed memory, and may delete it a second time. Here it looks first.
+#define SOUND_END 0x12f5a98u
+static const uint32_t g_sound_end[7] = { 0xe3a00000u /* mov r0, #0 */, 0xe5c90044u /* strb r0, [r9, #68] */, 0xe289001cu /* add r0, r9, #28 */, 0xeb0026ffu /* bl: "done" */,
+                                         0xe5d90045u /* ldrb r0, [r9, #69] */, 0xe3500000u /* cmp r0, #0 */, 0x0a000005u /* beq: the end */ };
+static const uint32_t g_sound_end_right[7] = { 0xe5d95045u /* ldrb r5, [r9, #69] */, 0xe3a00000u, 0xe5c90044u, 0xe289001cu, 0xeb0026feu, 0xe3550000u /* cmp r5, #0 */, 0x0a000005u };
+
 void patches_apply(const SoModule *scorpio) {
     if (!scorpio) return;
     uintptr_t b = scorpio->base;
@@ -130,6 +138,12 @@ void patches_apply(const SoModule *scorpio) {
         LOGI("patch", "deleted threads are waited for");
     } else {
         LOGW("patch", "the wait for deleted threads is not applied: the library is not the one it was written for");
+    }
+    if (same_code(b + SOUND_END, g_sound_end, 7)) {
+        plat_code_write((void *)(b + SOUND_END), g_sound_end_right, sizeof g_sound_end_right);
+        plat_flush_code((void *)(b + SOUND_END), sizeof g_sound_end_right);
+    } else {
+        LOGW("patch", "the end of the sounds' thread is as the game has it: the library is not the one it was written for");
     }
     if (same_code(b + STEP_FAILED, g_step_failed, 6)) {
         g_row_step_failed = (void (*)(uint32_t *, int))(b + ROW_STEP_FAILED);

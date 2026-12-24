@@ -36,7 +36,8 @@ cd "$(dirname "$0")/.."
 OUT=${OUT:-/tmp/tsto-bench}; mkdir -p "$OUT"
 PROGRAM=$OUT/run_game${SOUND:+_sound}${GUARD:+_guard}${SLOW_MS:+_slow}${WHERE:+_where}${GPU:+_gpu}${MENU:+_menu}
 if [ -n "$SOUND" ]; then
-    GAME=$(echo $GAME | sed "s#src/platform/bench/fake_al.c#bench/sound.c#"); LIBS="$SOUND -ldl -latomic $LIBS"
+    GAME=$(echo $GAME | sed "s#src/platform/bench/fake_al.c#bench/sound.c#"); LIBS="$OUT/libopenal.a -ldl -latomic $LIBS"
+    ${CROSS:-arm-linux-gnueabihf-}objcopy $(printf -- '--redefine-sym %s=sound_%s ' malloc malloc calloc calloc realloc realloc free free strdup strdup aligned_alloc aligned_alloc) "$SOUND" "$OUT/libopenal.a"    # as in the Makefile
     printf "[general]\ndrivers = wave\n[wave]\nfile = $DATA/sound.wav\n" > "$OUT/alsoft.conf"; export ALSOFT_CONF=$OUT/alsoft.conf
 fi
 wrap() { printf -- '-Wl'; printf -- ',--wrap=%s' "$@"; }     # calls of these go to __wrap_... in the file added

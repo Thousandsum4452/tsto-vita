@@ -4,7 +4,7 @@
 // And are the buildings of a kind, or the one with a number, those that going through all of them finds (src/game/buildings.c)?
 // Do buildings that share corners want them the same way round (src/game/shapes.c)?
 // Those far away only get their turn now and then (src/game/faraway.c): does the game's own look at all of them, after every frame, find one that
-// should be awake or in the picture and isn't, or the other way round? Is every one that is awake in the list of what is drawn?
+// should be drawn and isn't, or the other way round? Is every one that is awake and in the picture in the list of what is drawn?
 #include "check_order.h"
 #include "../src/game/order.h"
 #include "../src/game/shapes.h"
@@ -163,7 +163,8 @@ static void turns(Land *l, uint32_t seconds) {
         const uint32_t before = FIELD(b, 280, uint32_t);
         g_look(b);
         const uint32_t now = FIELD(b, 280, uint32_t);
-        if ((before ^ now) & (now & ASLEEP ? ASLEEP : ASLEEP | IN_PICTURE)) {      // (whether one that is asleep is in the picture may be 8 frames old: it isn't drawn)
+        const bool was = !(before & ASLEEP) && (before & IN_PICTURE), is = !(now & ASLEEP) && (now & IN_PICTURE);
+        if (was != is) {                         // (what isn't in the picture may be asleep or awake: it isn't drawn)
             if (changed++ < 20) printf("check_order: PROBLEM building %d in frame %u: %s%s, and should be %s%s\n", i, frames, before & ASLEEP ? "asleep" : "awake",
                                        before & IN_PICTURE ? ", in the picture" : "", now & ASLEEP ? "asleep" : "awake", now & IN_PICTURE ? ", in the picture" : "");
         }
@@ -187,11 +188,11 @@ static void link_all(Land *l) {
     const Order *all = &l->all->list;
     for (int i = 0, m = count_of(all); i < m; i++) {
         void *b = at_index(all, i);
-        if (FIELD(b, 280, uint32_t) & ASLEEP) continue;
+        if ((FIELD(b, 280, uint32_t) & (ASLEEP | IN_PICTURE)) != IN_PICTURE) continue;
         awake++;
-        if (!bsearch(&b, drawn, (size_t)n, sizeof *drawn, by_address)) told("awake but not drawn: building", (uintptr_t)b);
+        if (!bsearch(&b, drawn, (size_t)n, sizeof *drawn, by_address)) told("in the picture but not drawn: building", (uintptr_t)b);
     }
-    if (++frames % 200 == 0) printf("check_order: %d drawn, %d of them buildings that are awake\n", n, awake);
+    if (++frames % 200 == 0) printf("check_order: %d drawn, %d of them buildings in the picture\n", n, awake);
 }
 
 // ---- shapes.c ----------------------------------------------------------------------------------------------------------------------

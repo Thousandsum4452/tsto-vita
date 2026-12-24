@@ -231,7 +231,7 @@ int main(int argc, char **argv) {
         watch_frame();
         if (!menu_settle()) { printf("the app would start again now\n"); break; }
         if (menu_leads() && game_stage() != GAME_IN_TOWN && !game_goes_on()) { plat_sleep_ms(16); f--; continue; }
-        if (getenv("BENCH_PAUSE") && game_stage() == GAME_IN_TOWN && !menu_leads() && f % 400 == 0) LOGI("bench", "the START menu says %d", (int)menu_pause());
+        if (getenv("BENCH_PAUSE") && game_stage() == GAME_IN_TOWN && !menu_leads() && f % 400 == 0) { LOGI("bench", "the START menu says %d", (int)menu_pause()); game_performance(); }
         if (!menu_leads())
 #endif
         {
@@ -260,7 +260,7 @@ int main(int argc, char **argv) {
         bench_gl_frame();
 #endif
         work_frame((uint32_t)(plat_us() - begun));
-        if (getenv("COST_OUT") && (plat_us() - begun > 800000 || control_part())) {             // a mark for bench/cost/vita_cost.c
+        if (getenv("COST_OUT") && (control_part() || (plat_us() - begun > 800000 && !getenv("COST_ASKED")))) {     // a mark for bench/cost; COST_ASKED: only by "part"
             static unsigned marks;
             LOGI("bench", "part %u of the costs ends here (a frame of %u ms; %d frames in all)", ++marks, (unsigned)((plat_us() - begun) / 1000), f);
             syscall(SYS_getpriority, 0x5453, marks);

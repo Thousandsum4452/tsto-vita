@@ -8,7 +8,12 @@
 #include "../../content/packages.h"
 #include "../../core/log.h"
 #include "../../core/settings.h"
+#include "../../game/pace.h"
 #include "../../game/pages.h"
+#include "../../game/pictures.h"
+#include "../../game/sounds.h"
+#include "../../audio/sound_memory.h"
+#include "../../gfx/batch.h"
 #include "../../gfx/gl_vita.h"
 #include "../../server/town.h"
 #include "../../ui/overlay.h"
@@ -165,9 +170,19 @@ static void report(unsigned ms) {
          f.frames ? (double)f.game_us / 1000 / f.frames : 0.0, f.late, f.longest_us / 1000, heap_mb(), (unsigned)_newlib_heap_size_user >> 20,
          (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 20), (unsigned)(vglMemFree(VGL_MEM_RAM) >> 20), (unsigned)(vglMemFree(VGL_MEM_PHYCONT) >> 20),
          (unsigned)(gl_fast_left() >> 20), (unsigned)(gl_slow_used() >> 20), p.count, p.bytes >> 20, p.most >> 20, c.opens, c.open_ms, c.reads, c.read_ms, c.read_kb >> 10);
+    const PaceCount t = pace_count();
+    const BatchCount d = batch_count();
+    const PicturesRead r = pictures_count();
+    const unsigned frames = d.frames ? d.frames : 1;
+    LOGI("town", "its turn: in every %u. frame now, %u times, %.1f ms each; a frame: %u drawings, %u of them outside, %u calls for the graphics (no room for %u; copies %u KB); pictures: the thread read %u in %u ms, the game %u",
+         t.every, t.turns, t.turns ? (double)t.ms / t.turns : 0.0, d.drawings / frames, d.left_out / frames, (d.calls + d.drawings - d.joined - d.left_out) / frames, d.too_many, d.copied_kb, r.read, r.ms, r.at_once);
     char tight[160];
     pages_tell(tight, sizeof tight);
     if (*tight) LOGI("pages", "wanted: %s", tight);
+    const SoundCount n = sounds_count();
+    LOGI("sound", "%u sounds there (%u KB) for %u players; read by the thread: %u in %u ms, at once: %u; opened from memory: %u, waited: %u times, too many: %u times", n.there, n.kb, n.players, n.read, n.ms, n.at_once, n.shared, n.waited, n.too_many);
+    const SoundMemory s = sound_memory();
+    LOGI("sound", "its memory: %u KB, %u KB at most; %u KB from elsewhere, %u times none", (unsigned)(s.used >> 10), (unsigned)(s.most >> 10), (unsigned)(s.elsewhere >> 10), s.refused);
 }
 
 static void show_fps(uint64_t now) {

@@ -6,10 +6,10 @@ TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked P
 
 **[Visit the website](https://thousandsum4452.github.io/tsto-vita/)** for the same guide with bigger letters.
 
-**The first build to download is coming soon.** It is being tested on a real Vita first. It will be on the [releases page](https://github.com/Thousandsum4452/tsto-vita/releases).
+**[Download TSTO Vita 0.3.8 (alpha)](https://github.com/Thousandsum4452/tsto-vita/releases)**: get the `.vpk` file under "Assets".
 
 > [!WARNING]
-> **This is a very early version.** Very big towns are slow, and can still crash the game.
+> **This is a very early version.** Very big towns are slower, and can still crash the game.
 > **Make a backup of your towns before you install any new build.** [Here is how.](#make-a-backup-first)
 > More updates are coming soon.
 
@@ -92,6 +92,7 @@ You can change every button in **START > Controls**. The first row there, **Stic
 - **Event**: follow the calendar, choose an event yourself, or none. The game wants a town of level 15 for events.
 - **Get donuts**: 1000 free donuts each time.
 - **Screen buttons**: play with the D-pad, or with touch.
+- **Performance mode**: on from the start. In very big towns the picture goes first, and people and animations take bigger steps.
 - **Picture** and **The game's buttons**: sharper or lighter, and how big the buttons are.
 - **Menu look**: four styles for the menus.
 
@@ -99,13 +100,12 @@ You can change every button in **START > Controls**. The first row there, **Stic
 
 ## What's new
 
-**0.3.6** (23 December 2026)
-- Big towns no longer get slower and slower at places with many different buildings.
-- What you did last in a very big town is saved when you close it.
-- Since 0.3.4: a sticks menu with speed, drift guard and swap, and the biggest towns run faster and show their buildings right.
-- Since 0.3.5: you bring your own content files, and the app says which ones are missing.
+**0.3.8** (24 December 2026)
+- The biggest towns run about three times as fast, and there is a performance mode for them.
+- Very big towns no longer drop to 1 frame a second after some quests.
+- A very big town is saved when you pause for a moment, and at the latest every 4 minutes. Close with **START > Save and close**, so that nothing is lost.
 
-This build has been tested on a PC setup, and not yet for long on a real Vita.
+Tried on a real Vita in a town of 8,700 buildings: 24 frames a second on average (7 to 9 before), without a crash. Turning or putting down a building still stops the picture for 2 to 3 seconds there, and opening the town takes almost 2 minutes.
 
 All builds are in the [changelog](CHANGELOG.md).
 
@@ -117,6 +117,7 @@ The most asked ones. There are more on the [website](https://thousandsum4452.git
 - **It says content is missing.** Open `ux0:data/tsto-vita/missing-content.txt`. Copy the files it names into the `dlc` folder and start again.
 - **Is it frozen?** While the bottom line counts seconds ("Working... 40 s"), it is still busy. Give it time.
 - **My big town is slow or crashes.** Towns with thousands of buildings are the hardest for the Vita, and they are still being worked on. Keep your backup and send the log.
+- **Do I lose anything when I close the app?** Not with **START > Save and close**. If you close it from the LiveArea, it goes back to the last save: at most 30 seconds, or 4 minutes in a very big town.
 - **Where do I get the game's files?** From your own copy of the game. Please don't ask for them here, and don't post them.
 
 ### Report a bug

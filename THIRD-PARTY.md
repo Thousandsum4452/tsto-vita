@@ -12,7 +12,7 @@ The MIT licence in [LICENSE](LICENSE) is for our own code and pictures. These pa
 | [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) font, website only | The Atkinson Hyperlegible Next Project Authors | SIL OFL 1.1 | `docs/fonts` |
 | [SceShaccCgExt](https://github.com/bythos14/SceShaccCgExt) | bythos14 | GPL 3 | in the app |
 | [vitaShaRK](https://github.com/Rinnegatamante/vitaShaRK) | Rinnegatamante | LGPL 3 | in the app |
-| [openal-soft](https://github.com/kcat/openal-soft) 1.19.1 with [isage's Vita changes](https://github.com/isage/openal-soft) | kcat, isage and others | LGPL 2 | in the app |
+| [openal-soft](https://github.com/kcat/openal-soft) 1.19.1 with [isage's Vita changes](https://github.com/isage/openal-soft); the `Makefile` gives it memory of its own (`src/audio/sound_memory.c`) | kcat, isage and others | LGPL 2 | in the app |
 | [math-neon](https://github.com/Rinnegatamante/math-neon) | Lachlan Tychsen-Smith | MIT | in the app |
 | [zlib](https://zlib.net/) | Jean-loup Gailly, Mark Adler | zlib | in the app |
 | [VitaSDK](https://vitasdk.org/): newlib, pthread-embedded, headers and tools | the VitaSDK team and others | their own free licences | in the app, and to build it |
