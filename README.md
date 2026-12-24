@@ -6,7 +6,7 @@ TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked P
 
 **[Visit the website](https://thousandsum4452.github.io/tsto-vita/)** for the same guide with bigger letters.
 
-**The first download, 0.3.8 (alpha), is coming soon.** It will be on the [releases page](https://github.com/Thousandsum4452/tsto-vita/releases).
+**[Download TSTO Vita 0.3.8 (alpha)](https://github.com/Thousandsum4452/tsto-vita/releases)**: get the `.vpk` file under "Assets".
 
 > [!WARNING]
 > **This is a very early version.** Very big towns are slower, and can still crash the game.
