@@ -6,7 +6,7 @@ TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked P
 
 **[Visit the website](https://thousandsum4452.github.io/tsto-vita/)** for the same guide with bigger letters.
 
-**[Download TSTO Vita 0.3.8 (alpha)](https://github.com/Thousandsum4452/tsto-vita/releases/download/v0.3.8-alpha/tsto-vita-0.3.8-alpha.vpk)**. You get one `.vpk` file. All builds are on the [download page](https://github.com/Thousandsum4452/tsto-vita/releases): click "Assets" there to see the files.
+**[Download TSTO Vita 0.4.1 (alpha)](https://github.com/Thousandsum4452/tsto-vita/releases/download/v0.4.1-alpha/tsto-vita-0.4.1-alpha.vpk)**. You get one `.vpk` file. All builds are on the [download page](https://github.com/Thousandsum4452/tsto-vita/releases): click "Assets" there to see the files.
 
 > [!WARNING]
 > **This is a very early version.** Very big towns are slower, and can still crash the game.
@@ -32,7 +32,7 @@ You use a PC to copy your files to the Vita. After that, the game runs on the Vi
 
 ### Get the files ready on your PC
 
-1. **Download the app.** Download [tsto-vita-0.3.8-alpha.vpk](https://github.com/Thousandsum4452/tsto-vita/releases/download/v0.3.8-alpha/tsto-vita-0.3.8-alpha.vpk).
+1. **Download the app.** Download [tsto-vita-0.4.1-alpha.vpk](https://github.com/Thousandsum4452/tsto-vita/releases/download/v0.4.1-alpha/tsto-vita-0.4.1-alpha.vpk).
 2. **Rename your APK.** Rename your APK of version **4.69.5** to `game.apk`. If Windows hides the end of file names, first switch on View, Show, File name extensions in File Explorer.
 3. **Choose how you get the content files.** [Way 1](#way-1-on-the-vita-with-tsto-content) is the easiest: an app on the Vita downloads them. [Way 2](#way-2-on-a-pc-with-the-python-script) uses a Python script on your PC. Not sure what they are? [Read this first](#questions-and-fixes).
 
@@ -60,7 +60,7 @@ You only have to do this once. Choose one of the two ways. Both use the script [
 
 TSTO Content is a small app that reads the script and downloads only what the game needs on the Vita, about 800 MB. The script isn't in the app, so you bring it yourself. You don't need Python.
 
-1. **Download the app.** Download `tsto-content-2.1.vpk` from its [download page](https://github.com/Thousandsum4452/tsto-content/releases).
+1. **Download the app.** Download [tsto-content-2.1.vpk](https://github.com/Thousandsum4452/tsto-content/releases/download/v2.1/tsto-content-2.1.vpk).
 2. **Download the script.** Open [DLC-Downloader](https://github.com/TappedOutReborn/DLC-Downloader), click `downloadDlcs.py`, then the download button above the code ("Download raw file"). You don't have to change anything in it.
 3. **Copy both to the Vita.** The `.vpk` goes on the drive itself. `downloadDlcs.py` goes in `ux0:data/tsto-vita/`, next to `game.apk`.
 4. **Install and open TSTO Content.** Install it with VitaShell, like TSTO Vita. The Vita has to be on Wi-Fi.
@@ -183,12 +183,16 @@ You can change every button in **START > Controls**. The first row there, **Stic
 
 ## What's new
 
-**0.3.8** (24 December 2026)
-- The biggest towns run about three times as fast, and there is a performance mode for them.
-- Very big towns no longer drop to 1 frame a second after some quests.
-- A very big town is saved when you pause for a moment, and at the latest every 4 minutes. Close with **START > Save and close**, so that nothing is lost.
+**0.4.1** (24 December 2026)
+- The beams of noise that came from the mountains at the edge of a town are gone. They also made the game slow.
+- Buildings appear sooner when you move the map.
 
-Tried on a real Vita in a town of 8,700 buildings: 24 frames a second on average (7 to 9 before), without a crash. Turning or putting down a building still stops the picture for 2 to 3 seconds there, and opening the town takes almost 2 minutes.
+New since 0.3.8 as well:
+- A steady 30 frames a second in very big towns, where the Vita can hold it.
+- Turning, moving and putting down buildings no longer stops a very big town for seconds.
+- The app's page on the home screen shows the game's own title picture, made on your Vita from your own copy.
+
+Tried on a real Vita in a town of 8,700 buildings: 0.4.1 opens it in 79 seconds. Its speed was measured with 0.3.9: 28 to 30 frames a second when the map stands still, mostly 24 to 30 while it moves, without a crash. Picking up a building there can still stop the picture for a second or two.
 
 All builds are in the [changelog](CHANGELOG.md).
 
