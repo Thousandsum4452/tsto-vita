@@ -15,7 +15,7 @@ TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked P
 
 ## What you need
 
-1. A PS Vita or PS TV that can run homebrew. If yours can't yet, follow [vita.hacks.guide](https://vita.hacks.guide/).
+1. A PS Vita that can run homebrew (PS TV: not tested yet). If yours can't yet, follow [vita.hacks.guide](https://vita.hacks.guide/).
 2. [VitaShell](https://github.com/TheOfficialFloW/VitaShell/releases), to install the app and copy files.
 3. [kubridge](https://github.com/bythos14/kubridge/releases) 0.3 or newer. Put `kubridge.skprx` in `ur0:tai/`, add the line `ur0:tai/kubridge.skprx` under `*KERNEL` in `ur0:tai/config.txt`, then restart the Vita. New to this? [Step by step](#installing-kubridge-step-by-step).
 4. `libshacccg.suprx` in `ur0:data/`. The app [ShaRKBR33D](https://github.com/Rinnegatamante/ShaRKBR33D) puts it there for you.
