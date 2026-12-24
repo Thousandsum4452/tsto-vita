@@ -34,7 +34,7 @@ You use a PC to copy your files to the Vita. After that, the game runs on the Vi
 
 1. **Download the app.** Download [tsto-vita-0.3.8-alpha.vpk](https://github.com/Thousandsum4452/tsto-vita/releases/download/v0.3.8-alpha/tsto-vita-0.3.8-alpha.vpk).
 2. **Rename your APK.** Rename your APK of version **4.69.5** to `game.apk`. If Windows hides the end of file names, first switch on View, Show, File name extensions in File Explorer.
-3. **Collect your content files.** Make a folder called `dlc` and put your content files in it. Leave the `.zip` files as they are: don't unpack them.
+3. **Collect your content files.** Make a folder called `dlc` and put your content files in it. Leave the `.zip` files as they are: don't unpack them. Not sure what they are? [Read this first](#questions-and-fixes).
 
 ### Copy them to the Vita
 
@@ -149,6 +149,7 @@ The most asked ones. There are more on the [website](https://thousandsum4452.git
 - **Is it frozen?** While the bottom line counts seconds ("Working... 40 s"), it is still busy. Give it time.
 - **My big town is slow or crashes.** Towns with thousands of buildings are the hardest for the Vita, and they are still being worked on. Keep your backup and send the log.
 - **Do I lose anything when I close the app?** Not with **START > Save and close**. If you close it from the LiveArea, it goes back to the last save: at most 30 seconds, or 4 minutes in a very big town.
+- **What are the content files?** The game's own data: the buildings, characters, sounds and so on that the original game downloaded after you installed it. They are `.zip` files: two index files (one is called `DLCIndex.zip`) and 1048 packages, about 773 MB together. Put them all in one folder called `dlc` and don't unpack them. If something is missing, the app writes a list in `ux0:data/tsto-vita/missing-content.txt`.
 - **Where do I get the game's files?** From your own copy of the game. The game files used to test TSTO Vita are personal files and can't be shared. Please don't ask for them. Please don't post them either.
 
 ### Feedback and bugs
