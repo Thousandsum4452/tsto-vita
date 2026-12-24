@@ -33,7 +33,7 @@
 <div class="lead">
 <h1>TSTO Vita</h1>
 <p>Play your own copy of <cite>The Simpsons: Tapped Out</cite> on a PS Vita. Fully offline, with no account, no internet and no cloud.</p>
-<p class="actions"><a class="button" href="https://github.com/Thousandsum4452/tsto-vita/releases/download/v0.4.1-alpha/tsto-vita-0.4.1-alpha.vpk">Download 0.4.1 (alpha)</a> <a class="button quiet" href="#install">Read the install guide</a></p>
+<p class="actions"><a class="button" href="https://github.com/Thousandsum4452/tsto-vita/releases/latest/download/tsto-vita.vpk">Download the newest version</a> <a class="button quiet" href="#install">Read the install guide</a></p>
 <p class="small">You get one <code>.vpk</code> file. All builds are on the <a href="https://github.com/Thousandsum4452/tsto-vita/releases">download page</a>: click “Assets” there to see the files.</p>
 <p class="small">Free. Nothing of the game is in the app: you bring your own files.</p>
 </div>
@@ -56,7 +56,7 @@
 <p>You use a PC to copy your files to the Vita. After that, the game runs on the Vita by itself: no internet and no cloud.</p>
 <h3>Get the files ready on your PC</h3>
 <ol class="steps">
-<li><div><strong>Download the app</strong><p>Download <a href="https://github.com/Thousandsum4452/tsto-vita/releases/download/v0.4.1-alpha/tsto-vita-0.4.1-alpha.vpk">tsto-vita-0.4.1-alpha.vpk</a>.</p></div></li>
+<li><div><strong>Download the app</strong><p>Download <a href="https://github.com/Thousandsum4452/tsto-vita/releases/latest/download/tsto-vita.vpk">tsto-vita.vpk</a>.</p></div></li>
 <li><div><strong>Rename your APK</strong><p>Rename your APK of version <strong>4.69.5</strong> to <code>game.apk</code>. If Windows hides the end of file names, first switch on View, Show, File name extensions in File Explorer.</p></div></li>
 <li><div><strong>Choose how you get the content files</strong><p><a href="#way1">Way 1</a> is the easiest: an app on the Vita downloads them. <a href="#way2">Way 2</a> uses a Python script on your PC. Not sure what they are? See <a href="#content-files">What are the content files?</a></p></div></li>
 </ol>
@@ -71,7 +71,7 @@
 <h3>Install and start</h3>
 <ol class="steps" start="9" style="counter-reset:s 8">
 <li><div><strong>Install the app</strong><p>In VitaShell, open <code>ux0:</code>, go to the <code>.vpk</code>, press cross and confirm with cross. You can delete the <code>.vpk</code> afterwards.</p></div></li>
-<li><div><strong>With way 1: download the content files now</strong><p>Install <code>tsto-content-2.1.vpk</code> the same way and follow <a href="#way1">way 1</a>. With way 2 you already have them.</p></div></li>
+<li><div><strong>With way 1: download the content files now</strong><p>Install <code>tsto-content.vpk</code> the same way and follow <a href="#way1">way 1</a>. With way 2 you already have them.</p></div></li>
 <li><div><strong>Start TSTO Vita</strong><p>The first start sets everything up and takes a few minutes. After that it is faster. Does it say “Game files needed”? Then <code>game.apk</code> is not in the right place yet.</p></div></li>
 </ol>
 <figure><img src="pictures/now-opening.png" width="960" height="544" loading="lazy" alt="The loading screen: a blue cartoon music player with a bar, the name of the town and the time that is left"><figcaption>The bar shows how long the town still takes. Triangle hides the player.</figcaption></figure>
@@ -80,7 +80,7 @@
 <h4 id="way1">Way 1: on the Vita, with TSTO Content</h4>
 <p>TSTO Content is a small app that reads the script and downloads only what the game needs on the Vita, about 800 MB. The script isn’t in the app, so you bring it yourself. You don’t need Python.</p>
 <ol class="steps">
-<li><div><strong>Download the app</strong><p>Download <a href="https://github.com/Thousandsum4452/tsto-content/releases/download/v2.1/tsto-content-2.1.vpk">tsto-content-2.1.vpk</a>.</p></div></li>
+<li><div><strong>Download the app</strong><p>Download <a href="https://github.com/Thousandsum4452/tsto-content/releases/latest/download/tsto-content.vpk">tsto-content.vpk</a>.</p></div></li>
 <li><div><strong>Download the script</strong><p>Open <a href="https://github.com/TappedOutReborn/DLC-Downloader">DLC-Downloader</a>, click <code>downloadDlcs.py</code>, then the download button above the code (“Download raw file”). You don’t have to change anything in it.</p></div></li>
 <li><div><strong>Copy both to the Vita</strong><p>The <code>.vpk</code> goes on the drive itself. <code>downloadDlcs.py</code> goes in <code>ux0:data/tsto-vita/</code>, next to <code>game.apk</code>.</p></div></li>
 <li><div><strong>Install and open TSTO Content</strong><p>Install it with VitaShell, like TSTO Vita. The Vita has to be on Wi-Fi.</p></div></li>
