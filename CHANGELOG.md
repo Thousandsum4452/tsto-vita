@@ -4,14 +4,13 @@
 
 ## Coming next
 
-- Trying 0.4.6 on a real Vita in the biggest town.
 - Fewer drops in very big towns.
 - Opening a very big town faster.
 - A way to skip time.
 
 ## 0.4.6 (25 December 2026)
 
-Not tried on a real Vita yet. It was checked on the PC test setup, with the biggest test town (8,700 buildings).
+Tried on a real Vita, and it works well. The numbers below are from the PC test setup, with the biggest test town (8,700 buildings).
 
 Fixed:
 

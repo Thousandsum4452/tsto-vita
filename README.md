@@ -211,7 +211,7 @@ You can change every button in **START > Controls**. The first row there, **Stic
 
 ## What's new
 
-**0.4.6** (25 December 2026). Not tried on a real Vita yet. It was checked on the PC test setup, with the biggest test town (8,700 buildings).
+**0.4.6** (25 December 2026). Tried on a real Vita, and it works well. The numbers below are from the PC test setup, with the biggest test town (8,700 buildings).
 
 Fixed:
 
