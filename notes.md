@@ -2,13 +2,14 @@
 
 Download `tsto-vita.vpk` below. Nothing of the game is in the app: you bring your own files.
 
-0.4.5 was checked on the PC test setup and hasn't been tried on a real Vita yet. 0.4.4 ran a town of 8,700 buildings on a real Vita at 27 to 31 frames a second, and crashed in a save after 10 minutes. 0.4.5 is about that.
+Tried on a real Vita in the biggest test town (8,700 buildings), for 34 minutes: 27 frames a second on average. Mostly 25 to 30, 15 to 20 in the busiest minutes, with short drops to 5 and a few stops of 1 to 3 seconds. Then it crashed in a save, because the memory was full. The town from the save before it stays on the card.
 
 New in 0.4.5:
-- Two crashes in very big towns are fixed: one in a save after some minutes of play, one on the way to the friends' map and back.
+- The crash in a save of a very big town comes later now (after 34 minutes, it was 10), but it isn't gone yet. That is the next thing to fix.
+- A crash on the way to the friends' map and back is fixed. (Checked on the PC test setup.)
 - Buildings appear in time when you move the map. The pictures of your town are put side by side in one file while you play. So the first session is still the slowest. The file takes 60 to 170 MB on the card.
 - Smoother: up to now quick and slow pictures came in turns, which looked like a stutter.
-- 60 frames a second where the town is empty enough for it. The fullest places of a very big town stay at 30.
+- Very big towns run at 30 frames a second at best. Small and empty towns can be faster.
 
 New since 0.4.1 as well:
 - The touch screen takes every tap.
