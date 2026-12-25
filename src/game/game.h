@@ -18,6 +18,7 @@ int game_width(void);
 int game_height(void);
 void game_frame(void);                // one frame (BGCoreJNIBridge.OGLESRender)
 void game_touch(int action, int id, int x, int y);   // action: 0 down, 1 move, 2 up
+void game_forget_fingers(void);        // whatever it believes to be on the screen
 void game_back(void);                 // Android's back button: closes a window
 // How far the game is, as its own log says it
 typedef enum { GAME_STARTS, GAME_TITLE, GAME_LOADS, GAME_IN_TOWN } GameStage;

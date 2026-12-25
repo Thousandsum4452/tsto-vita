@@ -17,8 +17,13 @@ void *spare_take(size_t n, size_t align) {
     if (p) __atomic_add_fetch(&g_blocks, 1, __ATOMIC_RELAXED);
     return p;
 }
-void *spare_take_fast(size_t n) {
-    void *p = g_spare.take_fast ? g_spare.take_fast(n) : NULL;
+void *spare_take_fast(size_t n, size_t align) {
+    void *p = g_spare.take_fast ? g_spare.take_fast(n, align) : NULL;
+    if (p) __atomic_add_fetch(&g_blocks, 1, __ATOMIC_RELAXED);
+    return p;
+}
+void *spare_take_slow(size_t n) {
+    void *p = g_spare.take_slow ? g_spare.take_slow(n) : NULL;
     if (p) __atomic_add_fetch(&g_blocks, 1, __ATOMIC_RELAXED);
     return p;
 }

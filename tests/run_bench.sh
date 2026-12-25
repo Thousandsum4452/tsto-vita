@@ -34,6 +34,12 @@ for start in first kept cut damaged other; do
     TSTO_BENCH_DIR=$OUT/album run "$OUT/test_album" $start > "$OUT/album.txt" 2>&1 || { grep -a "FAIL" "$OUT/album.txt" || tail -5 "$OUT/album.txt"; exit 1; }
     tail -1 "$OUT/album.txt"
 done
+$CC $CFLAGS -o "$OUT/test_small" tests/test_small.c src/content/small.c src/content/pack.c "$OUT/deflate.o" $CORE $ANDROID $LIBS       # the small ones, shown until the real ones are there
+rm -rf "$OUT/small" && mkdir -p "$OUT/small"
+for start in first kept cut kept other; do
+    TSTO_BENCH_DIR=$OUT/small run "$OUT/test_small" $start > "$OUT/small.txt" 2>&1 || { grep -a "FAIL" "$OUT/small.txt" || tail -5 "$OUT/small.txt"; exit 1; }
+    tail -1 "$OUT/small.txt"
+done
 check home src/setup/livearea.c src/setup/zip.c                                  # the picture on the home screen
 
 # The graphics: the real vitaGL on a stand-in for the Vita's chip. Needs a VitaSDK for its headers.

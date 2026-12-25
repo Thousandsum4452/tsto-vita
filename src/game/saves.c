@@ -2,11 +2,14 @@
 //
 // The game saves the town every 30 seconds. In a small one nobody notices. For one with 8,700 buildings it writes 2.8 MB in one frame, and that
 // frame takes a Vita 0.7 seconds. So when the last save took long, the next one waits: until a minute and a half has gone by and the player does nothing
-// for a moment, or for four minutes at most. After the START menu it comes at once, for there is a break anyway. What the game saves for a reason of
+// for a moment, or for four minutes at most. And never while the one before is still on its way to the card (heap.c). After the START menu it comes at once, for there is a break anyway. What the game saves for a reason of
 // its own (when it is put away or closed) isn't touched.
 #include "saves.h"
+#include "../android/bionic.h"
 #include "../core/log.h"
+#include "../core/work.h"
 #include "../platform/platform.h"
+#include <pthread.h>
 #include <stdbool.h>
 #include <string.h>
 
@@ -28,22 +31,80 @@ static void *make(char *town, void *a) {
     g_soon = false;
     return save;
 }
+// Whenever the player's money or donuts change for a reason that counts, the town is saved at once, also while the save before is still under way. Each of them holds two or three pieces of
+// 3 MB, and waits for more: up to 0.4.5 donuts taken twice in a row were the end. Now the second one comes when the first is done, and one is enough for all that changed meanwhile
+static void (*g_changed)(char *town, void *event);
+static char *g_later;                            // the town that is to be saved then
+static void changed(char *town, void *event) {
+    if (work_is_main_thread() && heap_rooms_in_use()) g_later = town;
+    else g_changed(town, event);
+}
 static void update(char *town, uint32_t seconds) {
+    if (g_later == town && !heap_rooms_in_use()) { g_later = NULL; g_changed(town, NULL); }          // (the event is only for other threads)
     float *left = (float *)(void *)(town + LEFT), t;
     memcpy(&t, &seconds, sizeof t);
     if (g_took >= LONG_MS && *left <= t) {
         const uint64_t now = plat_ms(), since = now - g_last;
         const bool calm = now - g_input >= CALM_MS;
-        if (!(since >= LATE_MS || (since >= SOON_MS && calm) || (g_soon && since >= AFTER_MENU_MS))) *left = t + 0.5f;
+        if (heap_rooms_in_use() || !(since >= LATE_MS || (since >= SOON_MS && calm) || (g_soon && since >= AFTER_MENU_MS))) *left = t + 0.5f;
     }
     g_update(town, seconds);
 }
 
+// ---- old saves go ----------------------------------------------------------------------------------------------------------------
+// After each reply of the server the game throws away the copy it had kept of what it sent. For that it waits until no other file is being saved: up to 0.4.5 the picture stood
+// still for as long as the town was on its way to the card, half a second to two seconds after everything that has to do with donuts. A thread of its own waits just as well.
+enum { MOST = 16, NAME = 200, STACK = 64 << 10 };
+static void (*g_drop)(const char *name);
+static struct { char name[NAME]; } g_old[MOST];
+static unsigned g_put, g_done;
+static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_more = PTHREAD_COND_INITIALIZER;
+static void *drop_all(void *unused) {
+    (void)unused;
+    plat_thread_is(THREAD_HELPS);
+    for (;;) {
+        char name[NAME];
+        pthread_mutex_lock(&g_lock);
+        while (g_put == g_done) pthread_cond_wait(&g_more, &g_lock);
+        memcpy(name, g_old[g_done % MOST].name, NAME);
+        pthread_mutex_unlock(&g_lock);
+        g_drop(name);
+        pthread_mutex_lock(&g_lock);
+        g_done++;
+        pthread_mutex_unlock(&g_lock);
+    }
+    return NULL;
+}
+static void drop(const char *name) {
+    static bool runs;
+    if (work_is_main_thread() && strlen(name) < NAME) {
+        if (!runs) {
+            pthread_t t;
+            pthread_attr_t a;
+            pthread_attr_init(&a);
+            pthread_attr_setstacksize(&a, STACK);
+            pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+            runs = pthread_create(&t, &a, drop_all, NULL) == 0;
+            pthread_attr_destroy(&a);
+        }
+        pthread_mutex_lock(&g_lock);
+        const bool ok = runs && g_put - g_done < MOST;
+        if (ok) strcpy(g_old[g_put++ % MOST].name, name);
+        pthread_cond_signal(&g_more);
+        pthread_mutex_unlock(&g_lock);
+        if (ok) return;
+    }
+    g_drop(name);
+}
+
 #define UPDATE 0xc391f8u
+#define CHANGED 0xc3f810u                        // (town, event)
+#define DROP 0xc0a92cu                           // (name): that save and the copy of it
 #define MAKE 0xc39dccu                           // the whole town as one message
 void saves_apply(const SoModule *m) {
     static const struct { uint32_t at, code[4]; } known[] = {
-        { UPDATE, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b02u } }, { MAKE, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b02u } } };
+        { CHANGED, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd04cu, 0xe1a05001u } }, { DROP, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd08cu, 0xe1a06000u } }, { UPDATE, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b02u } }, { MAKE, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b02u } } };
     if (!m) return;
     for (size_t i = 0; i < sizeof known / sizeof *known; i++)
         if (memcmp((const void *)(m->base + known[i].at), known[i].code, sizeof known[i].code)) {
@@ -52,5 +113,7 @@ void saves_apply(const SoModule *m) {
         }
     g_make = (void *(*)(char *, void *))so_hook_keep(m->base + MAKE, (void *)make);
     g_update = (void (*)(char *, uint32_t))so_hook_keep(m->base + UPDATE, (void *)update);
+    g_changed = (void (*)(char *, void *))so_hook_keep(m->base + CHANGED, (void *)changed);
+    g_drop = (void (*)(const char *))so_hook_keep(m->base + DROP, (void *)drop);
     LOGI("patch", "a big town is saved when nobody is in a hurry");
 }

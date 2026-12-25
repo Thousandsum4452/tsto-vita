@@ -318,10 +318,18 @@ void game_touch(int action, int id, int x, int y) {
     int was_x, was_y;
     saves_busy();
     if (on_login_box(x, y)) { x = g_setup.width / 2; y = g_setup.height / 2; }
-    if (!touch_as_told(action, id, &x, &y, &was_x, &was_y)) return;
     jni_push_frame();
+    if (!action && touch_was_down(id, &was_x, &was_y)) jni_call_static(BRIDGE, "pointerReleased", "(III)V", NULL, was_x, was_y, id);
+    if (!touch_as_told(action, id, &x, &y, &was_x, &was_y)) { jni_pop_frame(); return; }
     if (action == 1) jni_call_static(BRIDGE, "pointerMoved", "(IIIII)V", NULL, x, y, was_x, was_y, id);
     else jni_call_static(BRIDGE, action ? "pointerReleased" : "pointerPressed", "(III)V", NULL, x, y, id);
+    jni_pop_frame();
+}
+
+// The game knows its fingers by their places. One that goes up where there is none makes it forget them all
+void game_forget_fingers(void) {
+    jni_push_frame();
+    jni_call_static(BRIDGE, "pointerReleased", "(III)V", NULL, -100, -100, 9);
     jni_pop_frame();
 }
 

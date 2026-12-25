@@ -81,9 +81,18 @@ void touch_lift_all(void) {
 // And a tap has to stay a tap. Android leaves out moves of 20 pixels or less until a finger has been down a moment; here they are left out until the
 // finger has gone further than that once, however long it takes, or a slow tap would be a small drag. A finger that never went that far
 // goes up where it came down, as far as the game knows. (Up to 0.4.2 it was told the real place: of all taps with a finger that rolled by 2 pixels none worked.)
+static struct { bool down, moves; int x, y; } told[FINGERS];
+// The same finger can't come down twice: one that the app itself put on the title screen and one of the player are both number 0. The first has to go up before the second comes
+// down, or the game sees a finger that never leaves: it holds something for ever, in the edit mode for one, where no button was left then (up to 0.4.5)
+bool touch_was_down(int finger, int *x, int *y) {
+    if (finger < 0 || finger >= FINGERS || !told[finger].down) return false;
+    *x = told[finger].x;
+    *y = told[finger].y;
+    told[finger].down = false;
+    return true;
+}
 bool touch_as_told(int what, int finger, int *x, int *y, int *was_x, int *was_y) {
     enum { SMALL = 20 };
-    static struct { bool down, moves; int x, y; } told[FINGERS];
     if (finger < 0 || finger >= FINGERS) return false;
     const int dx = *x - told[finger].x, dy = *y - told[finger].y;
     *was_x = told[finger].x;

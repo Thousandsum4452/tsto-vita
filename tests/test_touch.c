@@ -128,6 +128,15 @@ int main(void) {
     CHECK(strstr(g_told, "u7,8 ") && strstr(g_told, "u40,40 "));
     touch_sample(1002, NULL, 0);
     CHECK(frame(""));
+    // One finger that comes down a second time was never seen going up: the game has to be told where that was
+    int x = 100, y = 100, was_x = 0, was_y = 0;
+    CHECK(!touch_was_down(3, &was_x, &was_y) && touch_as_told(0, 3, &x, &y, &was_x, &was_y));
+    x = 180;
+    CHECK(touch_as_told(1, 3, &x, &y, &was_x, &was_y));
+    CHECK(touch_was_down(3, &was_x, &was_y) && was_x == 180 && was_y == 100);
+    CHECK(!touch_was_down(3, &was_x, &was_y) && !touch_was_down(-1, &was_x, &was_y));
+    x = 300;
+    CHECK(touch_as_told(0, 3, &x, &y, &was_x, &was_y) && touch_as_told(2, 3, &x, &y, &was_x, &was_y) && !touch_was_down(3, &was_x, &was_y));
     printf("touch tests: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

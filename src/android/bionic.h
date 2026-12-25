@@ -27,6 +27,7 @@ void heap_give(void *p);
 bool heap_is_full(void);                         // it was, once: big blocks are lent since then
 typedef struct { unsigned pages_kb, empty_kb, in_use_kb; } HeapPages;
 HeapPages heap_pages(void);                      // the pages of the small blocks: all, those with nothing in them, and what is in use in the others
+int heap_rooms_in_use(void);                     // more than 0: a save is being made or written
 void heap_keep_room(size_t n);                    // for blocks of up to n bytes, as one save of a big town needs them (heap.c)
 
 extern const SymEntry g_bionic_string_syms[], g_bionic_heap_syms[], g_bionic_stdio_syms[], g_bionic_fs_syms[],

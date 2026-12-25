@@ -46,16 +46,26 @@ int pause_chain(uint32_t *out, int most) {
     int n = 0;
     while (n < most) {
         const int far = n ? DEEP : FIRST;
-        int i = 1;
+        int i = 1, other = 0;
         uint32_t found = 0;
         const SoModule *m = NULL;
         for (; i < far; i++) {
             const uint32_t a = (uint32_t)(uintptr_t)(at - i);
-            if (a < g_lowest) return n;                                      // the end of the stack
+            if (a < g_lowest) break;                                         // the end of the stack
             found = at[-i];
-            if ((m = back_at(found)) && (!n || fits(back, found))) break;
+            if (!(m = back_at(found))) continue;
+            if (!n || fits(back, found)) break;
+            if (!other) other = i;
         }
-        if (i == far) break;
+        // None fits when a function ends by jumping to another one, as the one does that gives each state of the game its turn: then the next one there is
+        // (Up to 0.4.5 every pause in the town ended there: "1100410")
+        if (i == far || !m) {
+            if (!other) break;
+            i = other;
+            found = at[-i];
+            m = back_at(found);
+            if (!m) break;
+        }
         at -= i;
         back = found;
         out[n++] = back - (uint32_t)m->base;

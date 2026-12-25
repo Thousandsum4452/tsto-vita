@@ -26,11 +26,11 @@ enum {
     PAGES_AT_ONCE = 16,                          // asked from the C library together
 };
 #ifdef HEAP_LIMIT                                // the bench: as if the heap had only so many MB for the game
+static size_t g_used;
 static bool too_much(size_t n) {                 // (all of the heap counts, ours too; it is asked again after every 256 KB)
     static size_t since = 1 << 30;
-    static size_t used;
-    if (__atomic_add_fetch(&since, n, __ATOMIC_RELAXED) > 256 << 10) { struct mallinfo2 m = mallinfo2(); used = m.uordblks + m.hblkhd; since = 0; }
-    return used + since + n > (size_t)HEAP_LIMIT << 20;
+    if (__atomic_add_fetch(&since, n, __ATOMIC_RELAXED) > 256 << 10) { struct mallinfo2 m = mallinfo2(); g_used = m.uordblks + m.hblkhd; since = 0; }
+    return g_used + since + n > (size_t)HEAP_LIMIT << 20;
 }
 static void *lim_malloc(size_t n) { return too_much(n) ? NULL : malloc(n); }
 static void *lim_calloc(size_t k, size_t n) { return too_much(k * n) ? NULL : calloc(k, n); }
@@ -43,7 +43,7 @@ static void *lim_realloc(void *p, size_t n) { return n > malloc_usable_size(p) &
 #endif
 
 // ---- when the C library has nothing left ----------------------------------------------------------------------------------
-static void *all_rooms_take(size_t n);
+static void *all_rooms_take(size_t n), *wait_for_a_room(size_t n, size_t align);
 static bool g_full;                              // it happened: from now on big blocks are asked for there first, so that a little is left here
 enum { BIG = 32 * 1024 };
 static void *borrow(size_t n, size_t align) {
@@ -57,15 +57,19 @@ static void *borrow(size_t n, size_t align) {
     if (!p) p = align <= 16 ? all_rooms_take(n) : NULL;
     while (!p && spare_empty()) { p = memalign(align, n); if (!p) p = spare_take(n, align); }
     if (!p) p = plat_more_memory(n);
+    if (!p && align <= 16) p = wait_for_a_room(n, align);
     static bool told;
     if (!p && !told) { told = true; spare_tell(left, sizeof left); LOGE("heap", "no memory left anywhere: %u KB wanted (%s)", (unsigned)(n >> 10), left); }
     return p;
 }
-// Every save of a big town makes it one text of 3 MB, three of them at a time, and the game doesn't look whether it got the memory. There may be enough by then, but
-// no longer in one piece. So room for three is kept from the start (town.c), in what the graphics lend, and only something as big as the town gets in there.
+// Every save of a big town makes it one text of 3 MB, two or three of them at a time, and the game doesn't look whether it got the memory. There may be enough by then, but
+// no longer in one piece. So room for some is kept from the start (town.c), in what the graphics lend, and only something as big as the town gets in there.
 // (0.3.2 to 0.4.4: whatever was over 1 MB did. While the town loads two pictures of 1.4 MB moved in and stayed, so no save ever had a room:
 // "2668 KB straight from the system" in every log, and std::bad_alloc in a save after ten minutes.)
-enum { ROOMS = 3 };
+// Two saves at once want five or six of them: the START menu's donuts are saved at once, and the menu closes, which is a time to save as well (up to 0.4.5). saves.c no longer
+// begins one while a room is in use. What the game saves for a reason of its own may still come on top: then the fourth room is there, and after that whoever wants
+// one waits until another is given back, which takes a second or two. (The game doesn't look whether it got its memory: without waiting that is the end.)
+enum { ROOMS = 4, WAIT_MS = 15000, LOOK_MS = 10 };
 static struct { uint8_t *at; uint32_t taken; } g_room[ROOMS];
 static size_t g_room_size;                       // the town's, and a sixth more
 // They lie side by side when there is room for that, and are one then for something larger: on the way to the friends' map the game wants 8 MB in one piece for the picture
@@ -85,7 +89,28 @@ static void *all_rooms_take(size_t n) {
     while (k--) __atomic_store_n(&g_room[k].taken, 0, __ATOMIC_RELEASE);     // (a save is being made)
     return NULL;
 }
-static bool is_room(const void *p) { return g_room_size && p && (p == g_room[0].at || p == g_room[1].at || p == g_room[2].at); }
+static bool is_room(const void *p) {
+    if (g_room_size && p) for (int i = 0; i < ROOMS; i++) if (p == g_room[i].at) return true;
+    return false;
+}
+int heap_rooms_in_use(void) {
+    int n = 0;
+    for (int i = 0; i < ROOMS; i++) n += g_room_size && __atomic_load_n(&g_room[i].taken, __ATOMIC_RELAXED);
+    return n;
+}
+static void *wait_for_a_room(size_t n, size_t align) {
+    if (n > g_room_size || n < BIG || !heap_rooms_in_use()) return NULL;     // (also what is only a part of a save so far: that text grows step by step)
+    void *p = NULL;
+    const uint64_t from = plat_ms();
+    while (!p && heap_rooms_in_use() && plat_ms() - from < WAIT_MS) {
+        plat_sleep_ms(LOOK_MS);
+        for (int i = 0; i < ROOMS && !p; i++) if (g_room[i].at && !__atomic_exchange_n(&g_room[i].taken, 1, __ATOMIC_ACQUIRE)) p = g_room[i].at;
+        if (!p) p = memalign(align, n);
+        if (!p) p = spare_take(n, align);
+    }
+    LOGW("heap", "%u KB for a save: %s after %u ms", (unsigned)(n >> 10), p ? "there was room" : "there was no room", (unsigned)(plat_ms() - from));
+    return p;
+}
 static bool room_give(void *p) {
     if (!is_room(p)) return false;
     const bool all = p == g_rooms && __atomic_exchange_n(&g_as_one, 0, __ATOMIC_ACQ_REL);
@@ -93,8 +118,33 @@ static bool room_give(void *p) {
     return true;
 }
 
+// Is there so much in the C library's heap that a big block can go there, and some is left for all the rest? (It is asked again after every MB: that takes half a millisecond.)
+static bool heap_has(size_t n) {
+    enum { STAYS = 14 << 20, AGAIN = 1 << 20 };
+    static size_t left, since = AGAIN;
+    if (__atomic_add_fetch(&since, n, __ATOMIC_RELAXED) > AGAIN) {
+#ifdef HEAP_LIMIT
+        const size_t all = (size_t)HEAP_LIMIT << 20, now = all > g_used ? all - g_used : 0;
+#elif defined(__GLIBC__)
+        const size_t now = mallinfo2().fordblks;
+#else
+        const size_t now = (size_t)mallinfo().fordblks;
+#endif
+        __atomic_store_n(&left, now, __ATOMIC_RELAXED);
+        __atomic_store_n(&since, n, __ATOMIC_RELAXED);
+    }
+    return __atomic_load_n(&left, __ATOMIC_RELAXED) > __atomic_load_n(&since, __ATOMIC_RELAXED) + STAYS;
+}
+// Once the heap has been full, big blocks go beside it first. But not to where the processor reads slowly as long as there is room elsewhere: while a town opens the heap is
+// at its fullest, and afterwards 20 MB of it are free again. Up to 0.4.5 they stayed empty, and whatever the game read from then on, how buildings and people move for one,
+// went to the slow memory: 12 to 20 MB of it after half an hour, and the town's turn took two and three times as long as at the start.
+static void *beside(size_t n, size_t align) {
+    void *p = spare_take_fast(n, align);
+    if (!p && heap_has(n)) p = memalign(align, n);
+    return p ? p : spare_take(n, align);
+}
 static void *no_room(size_t n, size_t align) {   // align 0: malloc's
-    void *p = g_full && n >= BIG ? spare_take(n, align ? align : 16) : NULL;
+    void *p = g_full && n >= BIG ? beside(n, align ? align : 16) : NULL;
     if (!p) p = align ? memalign(align, n) : malloc(n);
     return p ? p : borrow(n, align ? align : 16);
 }
@@ -105,7 +155,11 @@ static void *big(size_t n, size_t align) {
 static void give_big(void *p) { if (room_give(p)) return; if (p && spare_size(p)) spare_give(p); else if (!p || !plat_give_memory(p)) free(p); }
 bool heap_is_full(void) { return g_full; }
 void *heap_take(size_t n) { return big(n, 0); }
-void *heap_take_to_keep(size_t n) { return no_room(n, 0); }
+// For something of ours that stays and that we can do without: NULL when there is none to spare. It must not get one of the rooms for the saves, or that would be gone for good
+void *heap_take_to_keep(size_t n) {
+    void *p = g_full && n >= BIG ? beside(n, 16) : malloc(n);
+    return p || g_full ? p : spare_take(n, 16);
+}
 void heap_give(void *p) { give_big(p); }
 void heap_keep_room(size_t n) {
     if (g_room_size) return;

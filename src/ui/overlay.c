@@ -4,48 +4,84 @@
 #include "../platform/platform.h"
 #include <string.h>
 
-enum { TIPS_W = 720, TIPS_H = 38, EDGE = 12, CROSS_W = 96, CROSS_H = 2 * CROSS_W, KEY = 30 };
-static const uint32_t INK = RGB(24, 26, 40), PAPER = RGB(238, 246, 251), YELLOW = RGB(255, 214, 38), WHITE = 0xffffffff, NOTHING = 0;
+enum { TIPS_W = 720, TIPS_H = 38, EDGE = 12, CROSS_W = 96, CROSS_H = 2 * CROSS_W, KEY = 30, SIGN = 34, SIGN_USUAL = 17, LINE_USUAL = 27, FROM_BELOW = 5 };         // SIGN_USUAL, LINE_USUAL: how high they are when the game's buttons have their usual size
+static const uint32_t INK = RGB(24, 26, 40), YELLOW = RGB(255, 214, 38), WHITE = 0xffffffff, NOTHING = 0;
 
 // Two of each: the one that is not being shown is written, so no lock is needed
 static struct { PadView view; int game_w, game_h, tips; } g_shown[2];        // tips: which of the two below, or -1
-static struct { uint32_t pixels[TIPS_W * TIPS_H]; int w; PadView of; } g_tips[2];
+static struct { uint32_t pixels[TIPS_W * TIPS_H]; int w, h; PadView of; } g_tips[2];
 static int g_now, g_tips_now;
 
 static const char *const g_keys[PAD_BUTTONS] = { UI_DPAD, UI_DPAD, UI_DPAD, UI_DPAD, UI_CROSS, UI_CIRCLE, UI_SQUARE, UI_TRIANGLE, UI_L, UI_R, UI_SELECT, UI_START };
 static bool same_tips(const PadView *a, const PadView *b) {
-    if (a->tip_count != b->tip_count) return false;
+    if (a->tip_count != b->tip_count || a->in_window != b->in_window || a->size < b->size || a->size > b->size) return false;
     for (int i = 0; i < a->tip_count; i++) if (a->tips[i].button != b->tips[i].button || strcmp(a->tips[i].text, b->tips[i].text)) return false;
     return true;
 }
-static void make_tips(int k, const PadView *v) {
-    const Canvas c = { g_tips[k].pixels, TIPS_W, TIPS_W, TIPS_H, 0 };
+// The same picture, smaller: each point is what lies in its part of the large one
+static void shrink(uint32_t *to, int to_stride, int tw, int th, const uint32_t *from, int stride, int w, int h) {
+    for (int y = 0; y < th; y++) for (int x = 0; x < tw; x++) {
+        const int x0 = x * w * 16 / tw, x1 = (x + 1) * w * 16 / tw, y0 = y * h * 16 / th, y1 = (y + 1) * h * 16 / th;                    // in sixteenths
+        uint32_t sum[4] = { 0 }, all = 0;
+        for (int j = y0 / 16; j * 16 < y1 && j < h; j++) for (int i = x0 / 16; i * 16 < x1 && i < w; i++) {
+            const int left = i * 16 > x0 ? i * 16 : x0, right = i * 16 + 16 < x1 ? i * 16 + 16 : x1, top = j * 16 > y0 ? j * 16 : y0, low = j * 16 + 16 < y1 ? j * 16 + 16 : y1;
+            const uint32_t part = (uint32_t)((right - left) * (low - top)), p = from[j * stride + i];
+            for (int c = 0; c < 4; c++) sum[c] += (p >> 8 * c & 255) * part;
+            all += part;
+        }
+        uint32_t p = 0;
+        for (int c = 0; c < 4 && all; c++) p |= (sum[c] + all / 2) / all << 8 * c;
+        to[y * to_stride + x] = p;
+    }
+}
+static void make_line(int k, const PadView *v) { // what the buttons do, in the way of the game's windows: dark, with white letters
+    static uint32_t large[TIPS_W * TIPS_H];
+    const uint32_t dark = RGB(20, 20, 22);
+    const Canvas c = { large, TIPS_W, TIPS_W, TIPS_H, 0 };
     int w = EDGE;
-    for (int i = 0; i < v->tip_count; i++) w += draw_width(SMALL_TEXT, g_keys[v->tips[i].button]) + 5 + draw_width(SMALL_TEXT, v->tips[i].text) + EDGE;
+    for (int i = 0; i < v->tip_count; i++) w += draw_width(SMALL_TEXT, g_keys[v->tips[i].button]) + (*v->tips[i].text ? 6 + draw_width(SMALL_TEXT, v->tips[i].text) + 2 * EDGE : 4);
+    w -= EDGE;
     if (w > TIPS_W) w = TIPS_W;
+    for (int i = 0; i < TIPS_W * TIPS_H; i++) large[i] = dark;
+    for (int i = 0, x = EDGE; i < v->tip_count && x < w - EDGE; i++) {
+        const char *key = g_keys[v->tips[i].button], *text = v->tips[i].text;
+        const int wide = draw_width(SMALL_TEXT, key);
+        draw_text(&c, SMALL_TEXT, x, 0, TIPS_H, key, WHITE, w - x);
+        if (v->tips[i].button <= PAD_LEFT)       // (the D-pad is black: brighter here)
+            for (int q = 0; q < TIPS_H; q++) for (int p = x; p < x + wide && p < w; p++) {
+                uint32_t *at = &large[q * TIPS_W + p];
+                if (*at == dark) continue;
+                uint32_t bright = 0xff000000u;
+                for (int bits = 0; bits < 24; bits += 8) bright |= (95 + (*at >> bits & 255) * 160 / 255) << bits;
+                *at = bright;
+            }
+        x += wide + (*text ? 6 : 4);
+        draw_text(&c, SMALL_TEXT, x, 0, TIPS_H, text, WHITE, w - x);
+        x += *text ? draw_width(SMALL_TEXT, text) + 2 * EDGE : 0;
+    }
+    int h = (int)((float)LINE_USUAL * v->size + 0.5f);
+    if (h > TIPS_H) h = TIPS_H;
+    if (h < 16) h = 16;
+    w = w * h / TIPS_H;
     memset(g_tips[k].pixels, 0, sizeof g_tips[k].pixels);
-    draw_box(&c, 0, 0, w, TIPS_H, 12, INK, INK);
-    draw_box(&c, 2, 2, w - 4, TIPS_H - 4, 10, PAPER, PAPER);
-    for (int i = 0, x = EDGE; i < v->tip_count; i++) {
-        const char *key = g_keys[v->tips[i].button];
-        draw_text(&c, SMALL_TEXT, x, 0, TIPS_H, key, INK, w - x);
-        x += draw_width(SMALL_TEXT, key) + 5;
-        if (x >= w - EDGE) break;
-        draw_text(&c, SMALL_TEXT, x, 0, TIPS_H, v->tips[i].text, INK, w - x);
-        x += draw_width(SMALL_TEXT, v->tips[i].text) + EDGE;
+    shrink(g_tips[k].pixels, TIPS_W, w, h, large, TIPS_W, w * TIPS_H / h, TIPS_H);
+    static const int8_t round[4] = { 4, 2, 1, 1 };                           // its corners
+    for (int y = 0; y < 4; y++) for (int x = 0; x < round[y]; x++) {
+        uint32_t *up = g_tips[k].pixels + y * TIPS_W, *low = g_tips[k].pixels + (h - 1 - y) * TIPS_W;
+        up[x] = up[w - 1 - x] = low[x] = low[w - 1 - x] = NOTHING;
     }
     g_tips[k].w = w;
+    g_tips[k].h = h;
     g_tips[k].of = *v;
 }
-
 void overlay_show(const PadView *v, int game_w, int game_h, bool tips) {
     const int next = !g_now;
     g_shown[next].view = *v;
     g_shown[next].game_w = game_w;
     g_shown[next].game_h = game_h;
     g_shown[next].tips = -1;
-    if (tips && v->tip_count) {
-        if (!same_tips(v, &g_tips[g_tips_now].of)) make_tips(g_tips_now = !g_tips_now, v);
+    if ((tips || v->in_window) && v->tip_count) {
+        if (!same_tips(v, &g_tips[g_tips_now].of)) make_line(g_tips_now = !g_tips_now, v);
         g_shown[next].tips = g_tips_now;
     }
     __atomic_store_n(&g_now, next, __ATOMIC_RELEASE);
@@ -118,12 +154,37 @@ static void make_edit(uint32_t *out, int size, PadButton button, bool held) {
     }
     for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) if (text[y * CROSS_W + x]) out[y * size + x] = text[y * CROSS_W + x] | 0xff000000u;
 }
-static void show_sign(const Canvas *c, PadButton b, int x, int y) {
+// A button of the Vita, as large as fits the game's buttons. It is drawn on black and on white: the difference says how much of what is behind it can be seen
+static void show_sign(const Canvas *c, PadButton b, int x, int y, float size) {
+    static struct { uint32_t pixels[SIGN * SIGN]; int size; } made[PAD_BUTTONS];
+    static uint32_t on[2][SIGN * SIGN];
     if (b == PAD_NONE) return;
-    const char *key = g_keys[b];
-    const int w = draw_width(SMALL_TEXT, key);
-    if (x + w / 2 + 4 > c->w) x = c->w - w / 2 - 4;                          // (at the edge of the screen: text isn't cut off at the sides)
-    if (x - w / 2 >= 0) draw_text(c, SMALL_TEXT, x - w / 2, y - TIPS_H / 2, TIPS_H, key, INK, w);
+    int s = (int)((float)SIGN_USUAL * size + 0.5f);
+    s = s < 10 ? 10 : s > SIGN ? SIGN : s;
+    if (made[b].size != s) {
+        const char *key = g_keys[b];
+        const int w = draw_width(SMALL_TEXT, key), side = w > SIGN ? SIGN : w;
+        for (int k = 0; k < 2; k++) {
+            const Canvas to = { on[k], SIGN, SIGN, SIGN, 0 };
+            for (int i = 0; i < SIGN * SIGN; i++) on[k][i] = k ? WHITE : 0xff000000u;
+            draw_text(&to, SMALL_TEXT, (SIGN - side) / 2, 0, SIGN, key, INK, side);
+        }
+        for (int i = 0; i < SIGN * SIGN; i++) {
+            int seen = 0;
+            for (int k = 0; k < 24; k += 8) seen += (int)(on[1][i] >> k & 255) - (int)(on[0][i] >> k & 255);
+            const uint32_t alpha = 255 - (uint32_t)(seen < 0 ? 0 : seen / 3);
+            on[0][i] = alpha ? (on[0][i] & 0xffffffu) | alpha << 24 : 0;
+        }
+        const int edge = (SIGN - side) / 2;      // (nothing but the round part)
+        shrink(made[b].pixels, s, s, s, on[0] + edge * SIGN + edge, SIGN, side, side);
+        made[b].size = s;
+    }
+    const Sprite sprite = { made[b].pixels, s, s };
+    x -= s / 2;
+    y -= s / 2;
+    if (x + s > c->w) x = c->w - s;
+    if (y + s > c->h) y = c->h - s;
+    draw_picture(c, &sprite, x < 0 ? 0 : x, y < 0 ? 0 : y);
 }
 
 static void frame(uint32_t *pixels, int stride, int w, int h, int x0, int y0, int x1, int y1) {
@@ -170,7 +231,7 @@ void overlay_draw(uint32_t *pixels, int stride, int w, int h) {
         }
         draw_picture(&screen, &made.s, v->edit_x * w / game_w, v->edit_y * h / game_h);
     }
-    for (size_t i = 0; i < sizeof v->sign / sizeof *v->sign; i++) if (v->sign[i].on) show_sign(&screen, v->sign[i].button, v->sign[i].x * w / game_w, v->sign[i].y * h / game_h);
+    for (size_t i = 0; i < sizeof v->sign / sizeof *v->sign; i++) if (v->sign[i].on) show_sign(&screen, v->sign[i].button, v->sign[i].x * w / game_w, v->sign[i].y * h / game_h, v->size);
     if (v->what == VIEW_FRAME) {
         static const int8_t beat[8] = { 0, 0, 0, 1, 1, 1, 1, 0 };            // it breathes a little, so that it is seen
         const int out = 4 + beat[plat_ms() / 90 % 8];
@@ -180,11 +241,11 @@ void overlay_draw(uint32_t *pixels, int stride, int w, int h) {
         const Sprite s = draw_sprite("pointer");
         draw_picture(&c, &s, v->x * w / game_w - s.w / 2, v->y * h / game_h - s.h / 2);
     }
-    if (tips < 0 || g_tips[tips].w > w || TIPS_H > h) return;
-    const int left = (w - g_tips[tips].w) / 2;
-    for (int y = 0; y < TIPS_H; y++) {
+    if (tips < 0 || g_tips[tips].w > w || g_tips[tips].h + FROM_BELOW > h) return;
+    const int left = (w - g_tips[tips].w) / 2, top = v->in_window && !v->at_top ? h - g_tips[tips].h - FROM_BELOW : 2;
+    for (int y = 0; y < g_tips[tips].h; y++) {
         const uint32_t *from = g_tips[tips].pixels + y * TIPS_W;
-        uint32_t *to = pixels + (y + 2) * stride + left;
+        uint32_t *to = pixels + (y + top) * stride + left;
         int in = 0, end = g_tips[tips].w;
         while (in < end && from[in] == NOTHING) in++;
         while (end > in && from[end - 1] == NOTHING) end--;

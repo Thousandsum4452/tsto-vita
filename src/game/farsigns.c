@@ -137,8 +137,16 @@ static void move(char *signs, Part *sign, uint32_t seconds, uint32_t a) {    // 
     Stand at;
     move_one(signs, sign, seconds, a, &at);
 }
+static uintptr_t g_base;
+enum { TIME_LEFT = 276, SORT = 288, STAYS_FOR_GOOD = 32, GAME = 0x1a455b8, SORTS = 80, SORT_LIST = 920, SORT_SIZE = 16, GOES_BY_ITSELF = 10, MAY_GO = 260 };
+enum { USUAL = 2, IN_FRAMES = 24, FEW = 24, MOST_AT_ONCE = 64, MOST_US = 4000 };
+static bool goes_by_itself(const Part *sign) {
+    const char *sorts = *(const char *const *)(*(const char *const *)(g_base + GAME) + SORTS);
+    return !(AT(uint8_t, sign, STATE) & STAYS_FOR_GOOD) && (*(const char *const *)(sorts + SORT_LIST))[AT(int, sign, SORT) * SORT_SIZE + GOES_BY_ITSELF];
+}
+
 // All of them, once a frame
-typedef struct { Part *sign; uint32_t number; bool hidden; Stand at; } Sign;
+typedef struct { Part *sign; uint32_t number; bool hidden, goes; Stand at; } Sign;                             // goes: to the player, by itself
 static struct { Sign *it; int n, room; const Row *of; unsigned changes; } g_signs;
 static bool write_down(const End *end) {
     const Row *r = row_of(end);
@@ -156,7 +164,7 @@ static bool write_down(const End *end) {
     for (int i = 0; i < r->n; i++) {
         Part *sign = r->node[i]->value;
         const uintptr_t *hidden = find(&g_hidden, sign);
-        g_signs.it[i] = (Sign){ sign, number_of(sign), hidden != NULL, hidden ? g_at[0][hidden - g_hidden.who[0]] : (Stand){ 0 } };
+        g_signs.it[i] = (Sign){ sign, number_of(sign), hidden != NULL, goes_by_itself(sign), hidden ? g_at[0][hidden - g_hidden.who[0]] : (Stand){ 0 } };
     }
     return true;
 }
@@ -179,18 +187,41 @@ static void move_all(char *signs, uint32_t seconds) {
     }
 }
 
-// Has the time of any sign run out? All 1,400 are asked, one after the other in a tree. Every fourth frame is enough for something that is counted in seconds
+typedef struct { uint8_t a[48]; End end; } Signs;                            // a tree with the pictures of all signs: from what shows it to its name
+static void (*g_all_over)(void *next, Signs *s, void *sign, uint32_t a, uint32_t b);                     // its animation has ended: the sign goes
+// Money and points that lie on the ground go to the player by themselves after a while, each when its time has run out, but only two in a frame. In a late town one tap
+// collects a whole neighbourhood, some hundred bills: they lay there for minutes, each a drawing of its own, and at most half the frames were left. (And in 0.4.5 this was
+// asked in every fourth frame only, so it took four times as long.) Here
+// - those that can't be seen go at once,
+// - and of the others the more at a time the more there are: any heap is gone in a second.
 static void (*g_run_out)(char *signs, uint32_t seconds);
+static int (*g_is_busy)(void);
 static void run_out(char *signs, uint32_t seconds) {
-    enum { EVERY = 4 };
-    static float waited;
+    const End *end = (const End *)(const void *)(signs + 20);
     float t;
     memcpy(&t, &seconds, sizeof t);
-    waited += t;
-    if (g_frames % EVERY) return;
-    memcpy(&seconds, &waited, sizeof seconds);
-    waited = 0;
-    g_run_out(signs, seconds);
+    if (!*(const char *const *)(g_base + GAME) || !write_down(end)) { g_run_out(signs, seconds); return; }
+    if (g_is_busy()) return;
+    Part *go[MOST_AT_ONCE];
+    int ready = 0, waiting = 0, n = 0;
+    for (int i = 0; i < g_signs.n; i++) {
+        const Sign *s = &g_signs.it[i];
+        if (!s->goes) continue;
+        waiting++;
+        float *left = &AT(float, s->sign, TIME_LEFT);
+        if ((*left -= t) <= 0) ready++;
+    }
+    if (!waiting || !AT(uint8_t, signs, MAY_GO)) return;
+    const int most = ready > USUAL * IN_FRAMES ? ready / IN_FRAMES : USUAL;
+    int seen = 0;
+    for (int i = 0; i < g_signs.n && n < MOST_AT_ONCE; i++) {                // (first written down: the list changes when one goes)
+        const Sign *s = &g_signs.it[i];
+        if (!s->goes) continue;
+        const bool far = s->hidden && waiting > FEW;
+        if (far || (AT(float, s->sign, TIME_LEFT) <= 0 && seen < most)) { go[n++] = s->sign; seen += !far; }
+    }
+    const uint64_t from = plat_us();
+    for (int i = 0; i < n && (i < USUAL || plat_us() - from < MOST_US); i++) { uint32_t next[2]; g_all_over(next, (Signs *)(void *)signs, go[i], 1, 1); }
 }
 
 // ---- the windows' way through all of them --------------------------------------------------------------------------------------
@@ -254,7 +285,6 @@ static void draw_all(char *windows, uint32_t a, uint32_t b, uint32_t c) {
 }
 
 // ---- the pictures -------------------------------------------------------------------------------------------------------------
-typedef struct { uint8_t a[48]; End end; } Signs;                            // a tree with the pictures of all signs: from what shows it to its name
 _Static_assert(offsetof(Signs, end) == 48, "the game's layout");
 enum { NEXT_STEP = 5, GOES_ON = 2, IS_OVER = 17, SIZE = 9 };
 typedef struct { const uintptr_t *functions; } Animation;
@@ -266,7 +296,6 @@ static void *(*g_look_up)(void *pages, const uint32_t key[3]);
 static void (*g_give)(Part *part, void *picture);
 static void *const *g_pages;
 
-static void (*g_all_over)(void *next, Signs *s, void *sign, uint32_t a, uint32_t b);                     // its animation has ended: the sign goes
 
 static Row *needed(const Signs *s) {
     Row *r = row_of(&s->end);
@@ -351,6 +380,8 @@ void farsigns_apply(const SoModule *m) {
             LOGW("patch", "all signs are moved in every frame: the library is not the one it was written for (%#x)", (unsigned)known[i].at);
             return;
         }
+    g_base = m->base;
+    g_is_busy = (int (*)(void))(m->base + 0x111adc8u);
     g_next = (Node *(*)(const Node *))(m->base + 0x13688a0u);
     g_name_of = (const char *(*)(const void *))(m->base + 0x12dae48u);
     g_key_of = (void (*)(uint32_t *, const char *, uint32_t, uint32_t))(m->base + 0x12db140u);

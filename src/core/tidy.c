@@ -27,6 +27,7 @@ static const char g_guide[] =
     "    livearea/           the picture for the app's page on the home screen (made again if deleted)\n"
     "    ready.bin           what the game reads while it loads, so the next start is faster (made again if deleted)\n"
     "    album.bin, .idx     the pictures of your town side by side, so they are there in time: 60 to 170 MB (made again if deleted)\n"
+    "    small.bin           a small picture of every building, shown until the real one is there: about 5 MB (made again if deleted)\n"
     "    shaders.bin         the game's shaders, made for the Vita (made again if deleted)\n"
     "    menu-icons.bin      small pictures out of your own game for the START menu (made again if deleted)\n"
     "  sdcard/             the game's \"SD card\" folder\n"

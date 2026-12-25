@@ -87,7 +87,9 @@ void plat_thread_is(ThreadKind kind) {
     static const int urgent[] = { [THREAD_DRAWS] = 140, [THREAD_OF_THE_GAME] = 165, [THREAD_HELPS] = 170 };
     const SceUID me = sceKernelGetThreadId();
     sceKernelChangeThreadPriority(me, urgent[kind]);
-    sceKernelChangeThreadCpuAffinityMask(me, kind == THREAD_DRAWS ? SCE_KERNEL_CPU_MASK_USER_ALL : SCE_KERNEL_CPU_MASK_USER_1 | SCE_KERNEL_CPU_MASK_USER_2);
+    // Each may run on any of the three cores. (0.3.9 to 0.4.5: only the one that draws had the first. A save of the town and the sounds kept the other two busy for a second or two, and
+    // whoever is less urgent stood still; when one of those had just taken a lock, the drawing waited for it as long, beside a core that had nothing to do.)
+    sceKernelChangeThreadCpuAffinityMask(me, SCE_KERNEL_CPU_MASK_USER_ALL);
 }
 uint32_t plat_thread_id(void) { return (uint32_t)sceKernelGetThreadId(); }
 

@@ -8,11 +8,13 @@ typedef struct {
     size_t (*size)(void *p);                     // 0 when it isn't from there
     void (*tell)(char *text, size_t n);          // how much of each kind is free, for the log
     size_t (*left)(void);                        // all kinds together
-    void *(*take_fast)(size_t n);                // only of the kind that the processor reads as fast as the heap
+    void *(*take_fast)(size_t n, size_t align);               // only of the kind that the processor reads as fast as the heap
+    void *(*take_slow)(size_t n);                // the other way round: of what the processor reads slowly, as long as there is plenty
 } Spare;
 void spare_provide(Spare s);                     // from now on there is some
 void *spare_take(size_t n, size_t align);        // NULL: none
-void *spare_take_fast(size_t n);
+void *spare_take_fast(size_t n, size_t align);
+void *spare_take_slow(size_t n);
 size_t spare_size(void *p);                      // 0: it isn't from there
 void spare_give(void *p);
 void spare_tell(char *text, size_t n);

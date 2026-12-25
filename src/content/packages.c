@@ -5,6 +5,7 @@
 #include "ready.h"
 #include "moves.h"
 #include "album.h"
+#include "small.h"
 #include "../android/bionic.h"
 #include "../android/readfile.h"
 #include "../core/log.h"
@@ -615,6 +616,7 @@ void packages_prepare(PackagesProgress cb, void *user, PackagesResult *r) {
              (unsigned long long)(plat_ms() - t0));
         ready_start(g_crc);
         album_start(g_crc);
+        small_start(g_crc);
         return;
     }
 
@@ -642,7 +644,7 @@ void packages_prepare(PackagesProgress cb, void *user, PackagesResult *r) {
     g_all_ready = n && r->ready == n;
     no_spare_room();
     if (n) store_save(ix.name, ix.size);
-    if (g_all_ready) { ready_start(g_crc); album_start(g_crc); }
+    if (g_all_ready) { ready_start(g_crc); album_start(g_crc); small_start(g_crc); }
     LOGI("content", "%d of %d packages ready: %d unpacked now, %d of them repaired, %d not on the card (%llu s)", r->ready, n,
          r->unpacked, r->repaired, r->missing, (unsigned long long)((plat_ms() - t0) / 1000));
     free(damaged);

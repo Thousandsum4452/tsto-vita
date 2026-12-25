@@ -18,8 +18,10 @@
 #define HUD 0x1a53d20u                           // who keeps the buttons around the town
 #define PUT_AWAY 0x11358e0u                      // void (hud)
 #define SHOW 0x1132608u                          // void (hud)
+#define OPEN_WINDOW 0x117bf00u                   // (keeper, window, ?, its number, ...)
+#define MEASURE_OF 0x117c3bcu                    // float (keeper, its number)
 #define NEW_KEEPER 0x117aef8u                    // the first of them: here the measure is set
-enum { WINDOW = 68, OPEN = 105, MEASURE = 740, OURS = 2, FRIENDS = 4 };      // OURS, FRIENDS: the buttons around the town at home, and at a friend's
+enum { WINDOW = 68, OPEN = 105, MEASURE = 740, OURS = 2, FRIENDS = 4, TICKET = 49 };      // OURS, FRIENDS: the buttons around the town at home, and at a friend's
 
 static const float g_factor[SIZES] = { 1, 1.17f, 4 / 3.0f, 1.5f, 1.7f };
 static uintptr_t g_base;
@@ -66,8 +68,27 @@ void size_frame(void) {
     LOGI("size", "the game's buttons are %d %% as big now%s", (int)(g_factor[g_want] * 100 + 0.5f), shown ? "" : ", when they are shown next");
 }
 
+// The scratch ticket always has the usual size. What is scratched away is a picture of its own there, made for that size: in a larger window it covered only a part of
+// the ticket, beside its place, and was touched somewhere else than it was seen. (0.4.4 and 0.4.5)
+static void *(*g_open)(char *keeper, void *window, uint32_t a, int number, uint32_t b, uint32_t c, uint32_t d, uint32_t e);
+static float (*g_measure_of)(char *keeper, int number);
+static bool stays(int number) { return number == TICKET; }
+static void *open_window(char *keeper, void *window, uint32_t a, int number, uint32_t b, uint32_t c, uint32_t d, uint32_t e) {
+    float *m = (float *)(void *)(keeper + MEASURE);
+    const float before = *m;
+    if (stays(number)) *m = 1;
+    void *r = g_open(keeper, window, a, number, b, c, d, e);
+    *m = before;
+    return r;
+}
+static __attribute__((pcs("aapcs"))) float measure_of(char *keeper, int number) {
+    const float all = *(float *)(void *)(keeper + MEASURE), its = ((__attribute__((pcs("aapcs"))) float (*)(char *, int))(void *)g_measure_of)(keeper, number);
+    return stays(number) && all > 0.1f ? its / all : its;
+}
+
 void size_apply(const SoModule *m) {
     static const struct { uint32_t at, code[4]; } known[] = {
+        { OPEN_WINDOW, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b04u } }, { MEASURE_OF, { 0xe92d4800u, 0xe1a0b00du, 0xe590300cu, 0xe280c004u } },
         { PUT_AWAY, { 0xe92d4c70u, 0xe28db010u, 0xe1a04000u, 0xe5900020u } }, { SHOW, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b04u } },
         { NEW_KEEPER, { 0xe92d4830u, 0xe28db008u, 0xed2d8b04u, 0xf2808050u } } };
     if (!m) return;
@@ -77,4 +98,6 @@ void size_apply(const SoModule *m) {
             return;
         }
     g_base = m->base;
+    g_open = (void *(*)(char *, void *, uint32_t, int, uint32_t, uint32_t, uint32_t, uint32_t))so_hook_keep(m->base + OPEN_WINDOW, (void *)open_window);
+    g_measure_of = (float (*)(char *, int))so_hook_keep(m->base + MEASURE_OF, (void *)measure_of);
 }

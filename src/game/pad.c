@@ -21,6 +21,7 @@
 #include "laying.h"
 #include "saves.h"
 #include "signs.h"
+#include "size.h"
 #include "spots.h"
 #include "touch.h"
 #include "../android/bionic.h"
@@ -35,7 +36,7 @@
 #define TOWN_VIEW 0x1a45728u                     // its camera is at 112
 #define WINDOW_STATE 0x1a459f0u                  // at 8: which window is open, -1: none (libscorpio 0x9cc3a8)
 #define WINDOWS 0x1a459f4u                       // all of them by their numbers, from 68 on; at 105 of one: it is open
-enum { MOVING_THINGS = 5, SPEECH_LEFT = 8, SPEECH_RIGHT = 11, STORE = 91, SELECTING = 98 };  // eMenu_Decoration, eMenu_DialogueLeft and Right; the inventory is the same window as the store
+enum { MOVING_THINGS = 5, SPEECH_LEFT = 8, SPEECH_RIGHT = 11, STORE = 91, SELECTED = 6, TICKET = 49, SELECTING = 98 };  // eMenu_Decoration, eMenu_DialogueLeft and Right; the inventory is the same window as the store
 // The buttons at the lower right have no names but numbers: this one and the place in the row. The game's HUDHandler has the places
 #define HUD 0x1a53d20u
 enum { ROW = 23153, ROW_MOST = 16, BUILD = 293, MOVE = 295 };               // where in it; 255: isn't there
@@ -50,6 +51,8 @@ enum { ROW = 23153, ROW_MOST = 16, BUILD = 293, MOVE = 295 };               // w
 #define GROUP_MOVE 0x114c118u                    // void (group, squares, squares)
 #define NEXT 0x13688a0u                          // node (node)
 #define GROUND_AT 0xc83da8u                      // void (vector *out, const float place[2]): what the screen shows there
+#define EDIT_BEGINS 0x5f28d0u                    // GameState_Rearrange (state): on
+#define EDIT_ENDS 0x5f38d4u                      // and off
 #define CAMERA_FRAME 0x111dc50u                  // void (camera, fingers): once a frame
 #define SET_ZOOM 0x46217cu                       // void (float)
 #define FINGERS 0x1a45a6cu                       // at 60: when the screen was touched last. After 10 seconds the game hides its buttons
@@ -322,6 +325,26 @@ static const Spot *way_out_of_selecting(void) {
     for (int i = 0; i < g_n; i++) if (g_spots[i].in_list < 0 && !g_spots[i].list && !g_spots[i].slider && can_be_seen(&g_spots[i]) && g_spots[i].x < g_w / 4 && g_spots[i].y < g_h / 4) return &g_spots[i];
     return NULL;
 }
+// The game's edit mode can lose all its buttons: when it believes that a finger is held on the ground it waits for an area to be drawn, and hides everything until that finger goes up.
+// If there is no such finger (touch.c), nothing helps then, Android's Back button neither. So when there is no button at all for a while, it forgets its fingers, and gets one
+// that does come and go: with that the area counts as drawn, and there are the buttons for what is in it
+static bool g_edit;                              // the game's state for it is on
+static void (*g_edit_begins)(void *state), (*g_edit_ends)(void *state);
+static void edit_begins(void *state) { g_edit = true; g_edit_begins(state); }
+static void edit_ends(void *state) { g_edit = false; g_edit_ends(state); }
+static void find_the_way_out(uint64_t ms) {
+    static uint64_t since;
+    static bool down;
+    if (down) { touch_finger(false, 0, 0); down = false; since = 0; return; }
+    bool some = !g_edit || g_pad.place != EDIT || holds_building() || is_open(SELECTING) || is_open(SELECTED) || g_finger;
+    for (int i = 0; i < g_n && !some; i++) some = !g_spots[i].slider && can_be_seen(&g_spots[i]);
+    if (some || !since) { since = some ? 0 : ms; return; }
+    if (ms - since < 3000) return;
+    LOGW("pad", "the edit mode had no buttons any more: it waited for a finger that isn't there");
+    game_forget_fingers();
+    touch_finger(true, g_w / 2, g_h / 2);
+    down = true;
+}
 static PadPlace where(void) {
     if (someone_talks()) return TOWN;            // (in the tutorial also with a building held, or over a window: a tap anywhere goes on)
     const Camera *c = camera();
@@ -513,6 +536,27 @@ static void go(int dx, int dy) {                 // the D-pad
     bring_in_sight();
 }
 
+// ---- the scratch ticket: what is under it comes out where the finger goes. Cross held scratches all of it by itself; with a stick or the D-pad one scratches where one wants
+static bool can_scratch(void) {
+    if (!is_open(TICKET) || g_pad.place != WINDOW) return false;
+    for (int i = 0; i < g_n; i++) if (can_be_picked(i) && seen_of(&g_spots[i]).y > (float)g_h * 0.6f) return false;       // (it is done: a button came)
+    return true;
+}
+static float g_scratched;                        // how far it is: rows, from the top to the bottom and again
+static void scratch(float seconds) {
+    enum { ROWS = 9 };
+    static const Area of = { 0.375f, 0.10f, 0.255f, 0.205f };                // its fields, as parts of the screen
+    g_scratched += seconds * 5;
+    if (g_scratched >= ROWS) g_scratched -= ROWS;
+    const int row = (int)g_scratched;
+    const float along = g_scratched - (float)row;
+    g_pad.x = (of.x + of.w * (row & 1 ? 1 - along : along)) * (float)g_w;
+    g_pad.y = (of.y + of.h * ((float)row + 0.5f) / ROWS) * (float)g_h;
+    g_pad.free = true;
+    g_pad.part = NULL;
+    g_pad.spot = -1;
+}
+
 static void do_use(PadUse u) {
     switch (u) {
     case DO_TAP:
@@ -629,7 +673,7 @@ static bool close_tasks(bool used, uint64_t ms) {                            // 
     if (down) { if (!--down) touch_finger(false, 0, 0); return true; }
     if (done || !g_cross) return false;
     if (!since) since = ms;
-    if (used || ms - since > 20000) { done = true; return false; }           // (whoever is playing already decides)
+    if (used || ms - since > 20000) { done = true; return false; }           // (whoever is playing already decides for himself)
     if (!hud_tasks_open()) { open_since = 0; return false; }
     if (!open_since) open_since = ms;
     const Spot *s = named("TasksButton");
@@ -712,6 +756,7 @@ void pad_frame(const PadState *all) {
         to_the_middle();
     }
     if (place != WINDOW && ms - g_pad.since > 1500 && ms - learned >= 500) { learn_around(); learned = ms; }
+    find_the_way_out(ms);
     if (close_tasks(used, ms)) return;
     if (!used && !g_pad.on) return;
     const bool appears = !g_pad.on;
@@ -730,7 +775,7 @@ void pad_frame(const PadState *all) {
     if (tap_wanted()) return;
     if (dragging()) return;
     if ((place == WINDOW || (place == TOWN && only_one_thing() && !someone_talks())) && !g_pad.chosen && !g_pad.free && !g_finger) {
-        const int i = main_one();
+        const int i = can_scratch() ? -1 : main_one();
         if (i >= 0) pick(i); else to_the_middle();
     }
     if (g_pad.part && g_pad.chosen && !g_finger) bring_in_sight();
@@ -752,11 +797,24 @@ void pad_frame(const PadState *all) {
     } else if (g_follow) follow(seconds);
     else if (g_collect.part) keep_collect(seconds);
     else keep_jump(seconds);
-    const bool selects = place == EDIT && selecting();
+    static bool scratched;
+    const bool scratches = can_scratch();
+    if (scratched && !scratches && !g_finger) { to_the_middle(); g_scratched = 0; }              // (all that is left is OK: that is picked)
+    if (scratches || !g_finger) scratched = scratches;
+    const bool selects = scratches || (place == EDIT && selecting());
+    if (scratches && !rx && !ry) { rx = lx; ry = ly; }                       // (nothing else for the left stick to do there)
     if (selects) {                               // (an area is drawn slowly, so the D-pad has two thirds of the stick's speed)
         const int held = (int)now->held;
         rx += 0.65f * (float)((held >> PAD_RIGHT & 1) - (held >> PAD_LEFT & 1));
         ry += 0.65f * (float)((held >> PAD_DOWN & 1) - (held >> PAD_UP & 1));
+    }
+    static bool by_hand;                         // it is scratched by hand as long as cross is held
+    if (!uses(DO_TAP, now->held)) by_hand = false; else if (rx || ry) by_hand = true;
+    if (scratches && uses(DO_TAP, now->held) && !by_hand) {
+        scratch(g_finger ? seconds : 0);
+        touch_finger(true, (int)g_pad.x, (int)g_pad.y);
+        g_finger = true;
+        return;
     }
     if (rx || ry) {
         if (g_pad.part) { const Area a = seen_of(&g_spots[g_pad.spot]); g_pad.x = a.x + a.w / 2; g_pad.y = a.y + a.h / 2; pick(-1); }
@@ -842,7 +900,14 @@ static void sign_at(PadView *v, PadButton b, float x, float y) {
 static void sign_on(PadView *v, PadUse use, const Spot *s) {                 // at its upper right corner
     if (!s || !can_be_seen(s)) return;
     const Spot tile = spots_seen(s);
-    sign_at(v, pad_button(use), (float)(tile.x + tile.w - 7), (float)(tile.y + 8));
+    sign_at(v, pad_button(use), (float)(tile.x + tile.w) - 5 * size_here(), (float)tile.y + 5 * size_here());
+}
+// Above it, so that nothing of it is covered; below, when it is at the upper edge
+static void sign_over(PadView *v, PadUse use, const Spot *s) {
+    if (!s || !can_be_seen(s)) return;
+    const Spot tile = spots_seen(s);
+    const float away = 10 * size_here(), y = (float)tile.y - away;
+    sign_at(v, pad_button(use), (float)tile.x + (float)tile.w / 2, y > away ? y : (float)(tile.y + tile.h) + away);
 }
 // Which button of the Vita does the same as a button of the game: written on it, for whoever plays with the D-pad
 static void signs_of_edit(PadView *v) {
@@ -855,35 +920,47 @@ static void signs_of_edit(PadView *v) {
         v->edit_button = pad_button(DO_ZOOM_OUT);
         v->edit_held = g_menu.held;
     } else if (g_pad.place == HOLDING) {
-        sign_on(v, DO_TAP, named("MoveConfirmButton"));
-        if (!laying()) { sign_on(v, DO_TURN, named("MoveFlipButton")); sign_on(v, DO_STORE, named("MoveInventoryButton")); }
-        sign_on(v, DO_BACK, named("MoveCancelButton"));
+        sign_over(v, DO_TAP, named("MoveConfirmButton"));
+        if (!laying()) { sign_over(v, DO_TURN, named("MoveFlipButton")); sign_over(v, DO_STORE, named("MoveInventoryButton")); }
+        sign_over(v, DO_BACK, named("MoveCancelButton"));
     }
 }
-static void signs_of_window(PadView *v) {
-    const Spot *back = way_back();
-    if (back) { const Spot tile = spots_seen(back); sign_at(v, pad_button(DO_BACK), (float)(tile.x + tile.w) + 14, (float)tile.y + (float)tile.h / 2); }
+// In a window nothing is written on its buttons (up to 0.4.5 it was: large signs over small pictures). What is picked has its yellow frame, and a line at the bottom says the rest
+static void line_of_window(PadView *v) {
+    v->in_window = true;
+    if (can_scratch()) {
+        v->at_top = true;                        // (at the bottom is what there is to win)
+        v->tips[v->tip_count++] = (PadTip){ pad_button(DO_TAP), "Hold it: scratch" };
+        v->tips[v->tip_count++] = (PadTip){ pad_button(DO_BACK), "Back" };
+        return;
+    }
+    for (int i = 0; i < g_n && !v->at_top; i++) if (can_be_picked(i) && g_spots[i].in_list < 0) {
+        const Area a = seen_of(&g_spots[i]);
+        v->at_top = a.y + a.h > (float)g_h * 0.94f && a.x < (float)g_w * 0.64f && a.x + a.w > (float)g_w * 0.36f;
+    }
+    if (pad_way(WAY_PICK)) v->tips[v->tip_count++] = (PadTip){ PAD_UP, "Choose" };
+    v->tips[v->tip_count++] = (PadTip){ pad_button(DO_TAP), "OK" };
+    if (way_back() || !someone_talks()) v->tips[v->tip_count++] = (PadTip){ pad_button(DO_BACK), "Back" };
     // A list that goes on: L and R turn its pages
     int list = -1;
     for (int i = 0; i < g_n && list < 0; i++) if (can_be_picked(i)) list = g_spots[i].in_list;
     if (list < 0) return;
     const Area seen = cut(all_of(&g_spots[list]), (Area){ 0, 0, (float)g_w, (float)g_h });
-    bool before = false, after = false;
-    for (int i = 0; i < g_n; i++) if (g_spots[i].in_list == list) {
+    bool more = false;
+    for (int i = 0; i < g_n && !more; i++) if (g_spots[i].in_list == list) {
         const Area a = all_of(&g_spots[i]);
-        before |= a.x + a.w / 2 < seen.x || a.y + a.h / 2 < seen.y;
-        after |= a.x + a.w / 2 > seen.x + seen.w || a.y + a.h / 2 > seen.y + seen.h;
+        more = a.x + a.w / 2 < seen.x || a.y + a.h / 2 < seen.y || a.x + a.w / 2 > seen.x + seen.w || a.y + a.h / 2 > seen.y + seen.h;
     }
-    if (before) sign_at(v, pad_button(DO_ZOOM_OUT), seen.x + 14, seen.y + seen.h - 14);
-    if (after) sign_at(v, pad_button(DO_ZOOM_IN), seen.x + seen.w - 14, seen.y + seen.h - 14);
+    if (!more) return;
+    v->tips[v->tip_count++] = (PadTip){ pad_button(DO_ZOOM_OUT), "" };
+    v->tips[v->tip_count++] = (PadTip){ pad_button(DO_ZOOM_IN), "Page" };
 }
 
 PadView pad_view(void) {
     enum { SHOWN_MS = 5000, TIPS_MS = 6000 };
-    PadView v = { .what = VIEW_NOTHING };
+    PadView v = { .what = VIEW_NOTHING, .size = size_here() };
     if (!g_base || game_stage() != GAME_IN_TOWN) return v;
     if (pad_cross_wanted() && (g_pad.place == EDIT || g_pad.place == HOLDING)) signs_of_edit(&v);
-    else if (pad_cross_wanted() && g_pad.place == WINDOW && !someone_talks()) signs_of_window(&v);
     if (g_cross && !hud_tasks_open()) {
         const HudBox b = hud_box(CELL_UP);
         v.cross = true;
@@ -911,7 +988,6 @@ PadView pad_view(void) {
         if (s->in_list >= 0) a = cut(a, all_of(&g_spots[s->in_list]));
         if (a.w < 6 || a.h < 6) a = seen_of(s);
         if (a.w >= 6 && a.h >= 6 && (lately || g_pad.place == WINDOW)) { v.what = VIEW_FRAME; v.x = (int)a.x; v.y = (int)a.y; v.w = (int)a.w; v.h = (int)a.h; }
-        if (v.what == VIEW_FRAME && g_pad.place == WINDOW && pad_cross_wanted()) sign_at(&v, pad_button(DO_TAP), a.x + a.w, a.y);
     } else if (lately && (g_pad.place != HOLDING || g_pad.free)) { v.what = VIEW_POINTER; v.x = (int)g_pad.x; v.y = (int)g_pad.y; }
 
     enum { IF_CROSS = 1, NO_CROSS = 2, IF_OTHERS = 4, NO_OTHERS = 8 };
@@ -921,10 +997,10 @@ PadView pad_view(void) {
         { TOWN, -1, "Buttons", NO_CROSS }, { TOWN, -1, "Buttons", IF_CROSS | IF_OTHERS }, { TOWN, DO_BACK, "Done", IF_CROSS | IF_OTHERS },
         { EDIT, DO_TAP, "Pick up", NO_OTHERS }, { EDIT, -1, "Next building", IF_CROSS | NO_OTHERS }, { EDIT, DO_ZOOM_OUT, "+ D-pad: quick menu", IF_CROSS | NO_OTHERS }, { EDIT, DO_TASKS, "Buttons", IF_CROSS | NO_OTHERS },
         { EDIT, DO_TAP, "Tap", IF_OTHERS }, { EDIT, -1, "Buttons", IF_OTHERS }, { EDIT, DO_MOVE, "Done", 0 }, { EDIT, -1, "Buttons", NO_CROSS },
-        { HOLDING, -1, "Move", 0 }, { HOLDING, DO_TURN, "Turn", 0 }, { HOLDING, DO_TAP, "Put down", 0 }, { HOLDING, DO_STORE, "Put away", 0 }, { HOLDING, DO_BACK, "Cancel", 0 },
-        { WINDOW, -1, "Choose", 0 }, { WINDOW, DO_TAP, "OK", 0 }, { WINDOW, DO_BACK, "Back", 0 } };
+        { HOLDING, -1, "Move", 0 }, { HOLDING, DO_TURN, "Turn", 0 }, { HOLDING, DO_TAP, "Put down", 0 }, { HOLDING, DO_STORE, "Put away", 0 }, { HOLDING, DO_BACK, "Cancel", 0 } };
     const bool cross = g_pad.place == TOWN ? g_cross || g_had_cross : pad_cross_wanted();
-    if (g_pad.place == TOWN && someone_talks()) v.tips[v.tip_count++] = (PadTip){ pad_button(DO_TAP), "Next" };
+    if (g_pad.place == WINDOW && !someone_talks()) line_of_window(&v);
+    else if (g_pad.place == TOWN && someone_talks()) v.tips[v.tip_count++] = (PadTip){ pad_button(DO_TAP), "Next" };
     else if (g_pad.place == TOWN && g_pad.part && only_one_thing()) v.tips[v.tip_count++] = (PadTip){ pad_button(DO_TAP), "Tap" };
     else if (g_pad.place == EDIT && selecting()) {
         v.tips[v.tip_count++] = (PadTip){ PAD_UP, "Move the pointer" };
@@ -951,6 +1027,7 @@ PadView pad_view(void) {
 void pad_apply(const SoModule *m, int width, int height) {
     static const struct { uint32_t at, code[4]; } known[] = {
         { CAMERA_FRAME, { 0xe92d4df0u, 0xe28db018u, 0xe24dd010u, 0xe1a04000u } }, { MOVE_IT, { 0xe92d4df0u, 0xe28db018u, 0xe24dd018u, 0xe1a06001u } },
+        { EDIT_BEGINS, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b02u } }, { EDIT_ENDS, { 0xe92d4c70u, 0xe28db010u, 0xe1a04000u, 0xe59f049cu } },
         { GROUP_ANY, { 0xe5902018u, 0xe1a01000u, 0xe3a00001u, 0xe3520000u } }, { GROUP_ROADS, { 0xe5901164u, 0xe5900168u, 0xe1500001u, 0x03a00000u } },
         { GROUP_MOVE, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd074u, 0xe59f74c4u } }, { NEXT, { 0xe5901000u, 0xe3510000u, 0x0a000004u, 0xe1a00001u } } };
     g_w = width;
@@ -962,5 +1039,7 @@ void pad_apply(const SoModule *m, int width, int height) {
         return;
     }
     g_camera_frame = (void (*)(Camera *, void *))so_hook_keep(m->base + CAMERA_FRAME, (void *)camera_frame);
+    g_edit_begins = (void (*)(void *))so_hook_keep(m->base + EDIT_BEGINS, (void *)edit_begins);
+    g_edit_ends = (void (*)(void *))so_hook_keep(m->base + EDIT_ENDS, (void *)edit_ends);
     g_base = m->base;
 }

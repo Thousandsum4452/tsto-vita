@@ -91,6 +91,7 @@ static void ask(void *pages, const void *name, uint32_t distance, int size, uint
     faraway_asks(name, size, a, b, c);
     if (pages_have(pages, name)) { faraway_has_picture(); unseen_has_picture(); }
     Asks q = { .pages = pages, .distance = distance, .size = size, .a = a, .b = b, .c = c, .outside = faraway_turns_outside(), .ahead = faraway_not_seen_yet() };
+    if (ahead_moves(name)) pictures_moves(name, !q.ahead && !unseen_comes_in());
     if (q.outside) q.later = q.ahead || ahead_moves(name);
     else {
         if (unseen_needs_no_picture()) return;

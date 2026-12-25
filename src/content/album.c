@@ -178,13 +178,17 @@ static bool give_slots(int most) {               // until so many are left; the 
 static void more_slots(void) {
     if (!may_grow()) return;
     const size_t size = (size_t)AT_ONCE * ALBUM_PAGE;
-    uint8_t *data = spare_take_fast(size);       // (beside the heap, as long as nobody needs that)
-    if (!data) data = heap_take_to_keep(size);
+    // Beside the heap, as long as nobody needs that. Once the heap has been full, what the processor reads fast is the game's: a page is only read when one of its pictures
+    // is wanted, but how everybody moves is in every turn of the town. (Up to 0.4.5 the pages had 15 MB of it, and the game's own things were in the slow memory.)
+    uint8_t *data = heap_is_full() && g_slots >= FEWEST ? spare_take_slow(size) : spare_take_fast(size, 16);
+    if (!data && (g_slots < FEWEST || !heap_is_full())) data = heap_take_to_keep(size);
     if (!data) return;
     for (int i = 0; i < AT_ONCE; i++) g_slot[g_slots++] = (Slot){ data + i * ALBUM_PAGE, -1 };
 }
 static int slot_for(int page) {                  // an empty one, or the one that was not used for the longest time
     int oldest = -1;
+    static bool moved;                           // (out of the game's way, see above)
+    if (heap_is_full() && !moved) { give_slots(FEWEST); moved = g_slots <= FEWEST; }
     if (g_slots > FEWEST && (heap_is_full() || spare_is_short()) && spare_left() < (size_t)SPARE_LEAST_MB << 20) give_slots(FEWEST);         // (the game needs it more)
     for (int round = 0; round < 2; round++) {
         for (int i = 0; i < g_slots; i++) {
@@ -202,7 +206,7 @@ static int slot_for(int page) {                  // an empty one, or the one tha
 }
 static bool give_way(void) {                     // (asked by who found no memory, maybe by ourselves: then the lock is taken)
     if (pthread_mutex_trylock(&g_slots_lock)) return false;
-    const bool some = give_slots(g_rests ? 0 : FEWEST);
+    const bool some = give_slots(g_slots > FEWEST && !g_rests ? FEWEST : 0);                                // (whoever asks once more needs the last ones, too)
     pthread_mutex_unlock(&g_slots_lock);
     return some;
 }

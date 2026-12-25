@@ -5,12 +5,13 @@
 // brings them while it has nothing else to do. So a building that comes near only has to be unpacked, two milliseconds in that thread, and nothing waits for the card.
 //
 // And what is in the file at all. When a town opens, the names of all its buildings' pictures are put in the order in which they stand on the map, street by street,
-// and one after the other goes into the file while nothing else is to be done. For the biggest town that takes some minutes, once.
+// and one after the other goes into the file while nothing else is to be done, and a small one of it into memory (content/small.c). For the biggest town that takes some minutes, once.
 #include "around.h"
 #include "faraway.h"
 #include "packed.h"
 #include "pictures.h"
 #include "../content/album.h"
+#include "../content/small.h"
 #include "../core/log.h"
 #include "../platform/platform.h"
 #include <math.h>
@@ -107,7 +108,7 @@ static void list_all(void) {                     // once for each town
     int n = 0;
     for (int i = 0; i < all.n; i++) {
         const Name *name = faraway_picture(i);
-        if (!all.album[i] && name && name->text) m[n++] = (Missing){ place_of(&all.stand[i]), *name };
+        if (name && name->text) m[n++] = (Missing){ place_of(&all.stand[i]), *name };
     }
     g_handed_n = n;
     __atomic_store_n(&g_handed, m, __ATOMIC_RELEASE);
@@ -127,20 +128,22 @@ static bool put_one(void) {                      // (the thread's)
     }
     while (g_missing.at < g_missing.n) {
         const Name *name = &g_missing.all[g_missing.at++].name;
-        if (album_find(key_of(name)) >= 0) continue;
-        if (pictures_put_in_album(name)) g_missing.put++;
+        const uint64_t key = key_of(name);
+        if (album_find(key) >= 0 && (small_has(key) || small_is_full())) continue;
+        if (pictures_prepare(name)) g_missing.put++;
         plat_sleep_ms(REST_MS);
         return true;
     }
     album_write();
-    if (g_missing.put) LOGI("album", "all buildings of the town are in it now: %d pictures more, in %u s", g_missing.put, (unsigned)((plat_ms() - g_missing.begun) / 1000));
+    const SmallCount small = small_count();
+    LOGI("album", "all buildings of the town are in it now: %d pictures more, in %u s; %d small ones (%d KB)", g_missing.put, (unsigned)((plat_ms() - g_missing.begun) / 1000), small.pictures, small.kb);
     free(g_missing.all);
     g_missing.all = NULL;
     __atomic_store_n(&g_handed, NULL, __ATOMIC_RELEASE);
     return false;
 }
 
-static bool idle(void) { return bring_one() || put_one(); }
+static bool idle(void) { return small_load() || bring_one() || put_one(); }
 void around_new_turn(void) {
     static unsigned turns;
     if (++turns % EVERY) return;

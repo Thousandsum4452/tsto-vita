@@ -98,7 +98,6 @@ static void *lend_fast(size_t n, size_t align) {
     pthread_mutex_unlock(&g_fast_lock);
     return p;
 }
-static void *only_fast(size_t n) { return lend_fast(n, 16); }
 static void *lend(size_t n, size_t align) {
     void *p = lend_fast(n, align);
     if (!p && align <= 4096) p = plat_more_memory(n);
@@ -113,6 +112,12 @@ static void *lend(size_t n, size_t align) {
         return p;
     }
     return NULL;
+}
+static void *only_slow(size_t n) {
+    enum { STAYS_MB = 14 };
+    void *p = vglMemFree(VGL_MEM_VRAM) >= n + ((size_t)STAYS_MB << 20) ? vgl_memalign(16, n, VGL_MEM_VRAM) : NULL;
+    if (p) __atomic_add_fetch(&g_slow, vgl_malloc_usable_size(p), __ATOMIC_RELAXED);
+    return p;
 }
 static bool is_vgl(void *p) { const vglMemType t = vgl_mem_get_type_by_addr(p); return t == VGL_MEM_PHYCONT || t == VGL_MEM_RAM || t == VGL_MEM_VRAM; }
 static size_t lent_size(void *p) {
@@ -144,7 +149,7 @@ bool vgl_out_of_memory(void);                    // vitaGL asks this before it l
 bool vgl_out_of_memory(void) { return spare_empty(); }
 
 void gl_screen(int game_w, int game_h, int w, int h) {
-    spare_provide((Spare){ lend, give_back, lent_size, tell, left, only_fast });
+    spare_provide((Spare){ lend, give_back, lent_size, tell, left, lend_fast, only_slow });
     g_game.w = game_w;
     g_game.h = game_h;
     g_real.w = w;
