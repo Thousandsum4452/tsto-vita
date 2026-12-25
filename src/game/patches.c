@@ -121,6 +121,30 @@ static const uint32_t g_sound_end[7] = { 0xe3a00000u /* mov r0, #0 */, 0xe5c9004
                                          0xe5d90045u /* ldrb r0, [r9, #69] */, 0xe3500000u /* cmp r0, #0 */, 0x0a000005u /* beq: the end */ };
 static const uint32_t g_sound_end_right[7] = { 0xe5d95045u /* ldrb r5, [r9, #69] */, 0xe3a00000u, 0xe5c90044u, 0xe289001cu, 0xeb0026feu, 0xe3550000u /* cmp r5, #0 */, 0x0a000005u };
 
+// ---- EA's account ----------------------------------------------------------------------------------------------
+// The friends' window has a page for EA's account. For the game our made-up player is one who has signed in, so its button signs him out: the key to the town is thrown away and
+// the game starts anew from its title, with the town loaded a second time and what was done last not saved. (In a big town there is no memory for that: a crash.) Two more
+// buttons lead to EA's sign-in, which nobody answers. Behind all of them the game looks first whether EA can be reached, and has a window for when it can't:
+// "EA Network Unavailable". That is what they show now.
+static const struct { uint32_t at, is, to; } g_accounts[] = {                 // (each is where it plays the button's sound and goes on; `to` is where that window is made)
+    { 0x490658u, 0xe59f0328u, 0x490848u },       // the friends' map: sign in
+    { 0x490734u, 0xeb1d6689u, 0x490848u },       // sign out
+    { 0x518d48u, 0xebfd4a70u, 0x5198c8u },       // the friends' window: sign in
+    { 0x5190d4u, 0xebfd498du, 0x5198c8u },       // sign out
+    { 0x51ab28u, 0xebfd42f8u, 0x51bd30u },       // the list in it: sign out
+    { 0x51ba60u, 0xebfd3f2au, 0x51bd30u },       // sign in
+};
+static bool accounts_stay(uintptr_t b) {
+    enum { N = sizeof g_accounts / sizeof *g_accounts };
+    for (int i = 0; i < N; i++) if (!same_code(b + g_accounts[i].at, &g_accounts[i].is, 1)) return false;
+    for (int i = 0; i < N; i++) {
+        const uint32_t go = 0xea000000u | ((g_accounts[i].to - g_accounts[i].at - 8) >> 2 & 0xffffffu);
+        plat_code_write((void *)(b + g_accounts[i].at), &go, sizeof go);
+        plat_flush_code((void *)(b + g_accounts[i].at), sizeof go);
+    }
+    return true;
+}
+
 void patches_apply(const SoModule *scorpio) {
     if (!scorpio) return;
     uintptr_t b = scorpio->base;
@@ -152,5 +176,7 @@ void patches_apply(const SoModule *scorpio) {
     if (same_code(b + ANIMATION_SET, g_animation_code, 5))
         g_animation_set = (int (*)(void *, int))so_hook_keep(b + ANIMATION_SET, (void *)animation_set);
     if (!g_animation_set) LOGW("patch", "the guard for missing animations is not applied: the library is not the one it was written for");
+    if (accounts_stay(b)) LOGI("patch", "the buttons for EA's account say that EA can't be reached");
+    else LOGW("patch", "the buttons for EA's account are as the game has them: the library is not the one it was written for");
     if (!g_step_failed_game) LOGW("patch", "the guard for failed loading steps is not applied: the library is not the one it was written for");
 }

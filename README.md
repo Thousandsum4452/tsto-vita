@@ -22,7 +22,7 @@ TSTO Vita runs your own Android copy of *The Simpsons: Tapped Out* on a hacked P
 5. **Your own APK of the game: version 4.69.5, about 81 MB, with the folder `lib/armeabi-v7a` in it.** No other version works. [Check yours first](#is-my-apk-the-right-one), it takes a minute.
 6. **The content files of the game**: two index files and 1048 packages, about 773 MB. There are [two ways to get them](#get-the-content-files): on the Vita, or on a PC.
 7. A PC and a USB cable, to copy the files to your Vita. It also works [over Wi-Fi](#without-a-cable).
-8. About 1.1 GB of free space on the memory card, next to your content files.
+8. About 1.3 GB of free space on the memory card, next to your content files.
 
 This project doesn't contain the APK or the content files and can't send them to you. The game files used to test TSTO Vita are personal files and can't be shared. Please don't ask for them.
 
@@ -194,7 +194,7 @@ You can use the touch screen like on a phone, or play with buttons. A line at th
 | START | Opens the menu | |
 | START + SELECT, one second | Saves and closes | |
 
-After you press square, the D-pad goes from building to building and cross picks one up.
+After you press square, the D-pad goes from building to building and cross picks one up. Hold L, and the D-pad presses the four buttons at the lower left: up selects an area, left opens the roads, right the inventory, and down puts everything away (the game asks first).
 
 You can change every button in **START > Controls**. The first row there, **Sticks**, sets how fast each stick is and swaps the two. Does your stick drift? Give it more drift guard there, or press square on its row to switch it off.
 
@@ -202,29 +202,33 @@ You can change every button in **START > Controls**. The first row there, **Stic
 
 ### The START menu
 
-- **Event**: follow the calendar, choose an event yourself, or none. The game wants a town of level 15 for events.
-- **Get donuts**: 1000 free donuts each time.
-- **Screen buttons**: play with the D-pad, or with touch.
-- **Performance mode**: on from the start. In very big towns the picture goes first, and people and animations take bigger steps.
-- **Picture** and **The game's buttons**: sharper or lighter, and how big the buttons are.
+- **Cheats**: 1000 free donuts each time, and the event. Follow the calendar, choose an event yourself, or none. The game wants a town of level 15 for events.
+- **Controls**: which button does what, the sticks, and whether you play with the D-pad or with touch.
+- **Video**: a sharper or lighter picture, five sizes for the game's buttons, a frame counter, and performance mode. That is on from the start: in very big towns the picture goes first, and people and animations take bigger steps.
 - **Menu look**: four styles for the menus.
 
 ![The four menu styles](docs/pictures/four-looks.png)
 
 ## What's new
 
-**0.4.1** (24 December 2026)
-- The beams of noise that came from the mountains at the edge of a town are gone. They also made the game slow.
-- Buildings appear sooner when you move the map.
+**0.4.5** (25 December 2026). Not tried on a real Vita yet.
 
-New since 0.3.8 as well:
-- A steady 30 frames a second in very big towns, where the Vita can hold it.
-- Turning, moving and putting down buildings no longer stops a very big town for seconds.
-- The app's page on the home screen shows the game's own title picture, made on your Vita from your own copy.
+- Two crashes in very big towns are fixed: one in a save after some minutes of play, one on the way to the friends' map and back.
+- Buildings appear in time when you move the map. The pictures of your town are put side by side in one file while you play. So the first session is still the slowest. The file takes 60 to 170 MB on the card.
+- Smoother: up to now quick and slow pictures came in turns, which looked like a stutter.
+- 60 frames a second where the town is empty enough for it. The fullest places of a very big town stay at 30.
 
-Tried on a real Vita in a town of 8,700 buildings: 0.4.1 opens it in 79 seconds. Its speed was measured with 0.3.9: 28 to 30 frames a second when the map stands still, mostly 24 to 30 while it moves, without a crash. Picking up a building there can still stop the picture for a second or two.
+New since 0.4.1 as well:
 
-All builds are in the [changelog](CHANGELOG.md).
+- The touch screen takes every tap.
+- No more freeze after you give jobs at a depot in a big town.
+- Roads can be laid with the D-pad.
+- Five sizes for the game's buttons, without a restart.
+- The buttons for EA's account no longer crash the game.
+
+Tried on a real Vita in a town of 8,700 buildings: 0.4.4 ran at 27 to 31 frames a second and crashed in a save after 10 minutes, which 0.4.5 should fix. 0.4.2 opened it in 75 seconds.
+
+All changes are in the [changelog](CHANGELOG.md).
 
 ## Questions and fixes
 

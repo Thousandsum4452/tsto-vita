@@ -35,7 +35,7 @@ void ahead_asks(const void *all_pages, const void *name) {
     Player *p = g_player;
     g_pages = all_pages;
     if (!g_before.step || g_before.animation != p->animation || is_same(&g_before.name, &p->name) || (p->animation->flags & IN_ONE_FILE)) return;
-    if (pages_have(all_pages, &p->name) || !pages_have(all_pages, &g_before.name) || pictures_read_ahead(all_pages, &p->name)) return;
+    if (pages_have(all_pages, &p->name) || !pages_have(all_pages, &g_before.name) || pictures_read_ahead(all_pages, &p->name, NEXT_STEP)) return;
     p->name = g_before.name;
     p->step = g_before.step;
     p->time = g_before.time;
@@ -55,7 +55,7 @@ static void play(Player *p, uint32_t seconds, uint32_t again) {
     if (next >= a->steps) next = 0;
     const Name *name = &a->step[next].name;
     if (is_same(name, &p->name) || (!next && !p->again) || pages_have(g_pages, name)) return;
-    pictures_read_ahead(g_pages, name);
+    pictures_read_ahead(g_pages, name, NEXT_STEP);
 }
 
 #define PLAY 0x1361a98u

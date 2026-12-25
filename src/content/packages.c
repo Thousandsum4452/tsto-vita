@@ -4,6 +4,7 @@
 #include "pack.h"
 #include "ready.h"
 #include "moves.h"
+#include "album.h"
 #include "../android/bionic.h"
 #include "../android/readfile.h"
 #include "../core/log.h"
@@ -597,7 +598,7 @@ void packages_prepare(PackagesProgress cb, void *user, PackagesResult *r) {
     memset(r, 0, sizeof *r);
     forget_all();
     g_main_thread = plat_thread_id();
-    g_known_files = (KnownFiles){ known_stat, known_next, known_open, known_open_failed, known_changed, known_piece, ready_add };
+    g_known_files = (KnownFiles){ known_stat, known_next, known_open, known_open_failed, known_changed, known_piece, ready_add, album_piece, album_keep_piece };
     uint64_t t0 = plat_ms();
     GameIndex ix;
     if (!find_index(&ix)) { LOGW("content", "no content index on the memory card: dlc/DLCIndex.zip or the 4.69 index it names isn't there"); return; }
@@ -613,6 +614,7 @@ void packages_prepare(PackagesProgress cb, void *user, PackagesResult *r) {
         LOGI("content", "%d packages ready (%u KB of lists read in %llu ms)", g_n, (unsigned)(g_data_size >> 10),
              (unsigned long long)(plat_ms() - t0));
         ready_start(g_crc);
+        album_start(g_crc);
         return;
     }
 
@@ -640,7 +642,7 @@ void packages_prepare(PackagesProgress cb, void *user, PackagesResult *r) {
     g_all_ready = n && r->ready == n;
     no_spare_room();
     if (n) store_save(ix.name, ix.size);
-    if (g_all_ready) ready_start(g_crc);
+    if (g_all_ready) { ready_start(g_crc); album_start(g_crc); }
     LOGI("content", "%d of %d packages ready: %d unpacked now, %d of them repaired, %d not on the card (%llu s)", r->ready, n,
          r->unpacked, r->repaired, r->missing, (unsigned long long)((plat_ms() - t0) / 1000));
     free(damaged);

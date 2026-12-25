@@ -25,6 +25,9 @@ enum { STORED = 0, DEFLATED = 8 };
 
 bool packed_is(const PackedFile *f);             // one of these, and open
 bool packed_read_all(PackedFile *f, void *to);   // the whole file, entry->size bytes; from any thread
+// The same in two steps: as it is in the package (heap_take()n; NULL: it isn't deflated, or can't be read), and unpacked from there
+uint8_t *packed_read_as_is(PackedFile *f);
+bool packed_unpack(const PackedFile *f, const uint8_t *packed, void *to);
 void packed_done(PackedFile *f);                 // closes it, as the game does
 const char *packed_text(uint32_t number);        // of a name
 void packed_apply(const SoModule *scorpio);

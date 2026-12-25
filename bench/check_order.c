@@ -191,7 +191,7 @@ static void link_all(Land *l) {
         void *b = at_index(all, i);
         if ((FIELD(b, 280, uint32_t) & (ASLEEP | IN_PICTURE)) != IN_PICTURE) continue;
         awake++;
-        if (!bsearch(&b, drawn, (size_t)n, sizeof *drawn, by_address)) told("in the picture but not drawn: building", (uintptr_t)b);
+        if (!bsearch(&b, drawn, (size_t)n, sizeof *drawn, by_address)) told("in the picture but not drawn: a building of the kind", (uintptr_t)FIELD(FIELD(b, 300, void *), 36, uint32_t)), g_found.wrong < 20 ? (void)printf("  state %u, flags %#x, held by %p\n", (unsigned)FIELD(b, 392, uint32_t), (unsigned)FIELD(b, 280, uint32_t), FIELD(b, 292, void *)) : (void)0;
     }
     if (++frames % 200 == 0) printf("check_order: %d drawn, %d of them buildings in the picture\n", n, awake);
 }

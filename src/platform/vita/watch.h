@@ -4,7 +4,7 @@
 // The game does much of its loading inside single frames: 20 seconds for one step before the title in the 0.2.3
 // log, longer for a town. Nothing moves on the screen then and the main loop reads no buttons, which looks exactly
 // like a freeze. So while frames take long, this thread
-//   - writes "Working..." with the seconds over the picture (a counter that runs: not frozen);
+//   - writes "One moment..." with the seconds over the picture (a counter that runs: not frozen);
 //   - closes the app when START + SELECT are held;
 //   - writes what the game is doing to the log, and the log to the memory card;
 //   - keeps the Vita from dimming its screen and going to sleep.

@@ -37,6 +37,7 @@ bool plat_is_bench(void);
 // Straight to the system. On a Vita with a big memory card every look-up of a path costs 5 to 10 ms (the 0.2.2
 // and 0.2.3 logs), and the C library's open() does two of them; these do one.
 int plat_open(const char *path, bool write);             // a handle, or -1; write: an empty file is made
+int plat_open_more(const char *path);                    // to read and to write what is there already; an empty file is made if there is none
 int plat_read(int h, void *buf, size_t n);               // bytes read; 0 at the end, -1 on an error
 int plat_read_at(int h, void *buf, size_t n, int64_t offset);    // the same from a place of its own; the position stays
 int plat_write(int h, const void *buf, size_t n);
@@ -65,3 +66,4 @@ int plat_app_stamp(void);                 // another number after the app was in
 void plat_install_crash_handler(void);
 bool plat_readable(uintptr_t a);          // is there memory at a? (for crash reports)
 uintptr_t plat_stack_end(uintptr_t sp);   // the top of the stack holding sp (0: unknown)
+uintptr_t plat_stack_start(void);         // the lowest address of the stack of the thread that asks (0: unknown)

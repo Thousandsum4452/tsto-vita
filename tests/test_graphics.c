@@ -158,6 +158,7 @@ static bool there(const char *path) { FILE *f = fopen(path, "rb"); if (f) fclose
 // A full screen as the town has it: hundreds of pictures from a few pages, one over the other, some outside the screen. Drawn as the game draws them
 // they are joined (batch.c); as strips they can't be. Both have to look the same, also when the buffer for what is joined begins from the start again
 enum { MANY = 900 };
+static struct { bool keep; float size, x, y; } g_seen = { false, 1, 0, 0 };         // keep: to be shown again; from where it is looked at
 static void many(unsigned p, const unsigned pages[3], unsigned seed, bool joined) {
     static const uint16_t order[6] = { 0, 1, 2, 2, 1, 3 }, strip[4] = { 0, 1, 2, 3 };
     ClearColor(0, 0, 1, 1);
@@ -168,10 +169,11 @@ static void many(unsigned p, const unsigned pages[3], unsigned seed, bool joined
     Enable(0x0BE2);
     for (unsigned i = 1; i <= 2; i++) EnableVertexAttribArray(i);
     DisableVertexAttribArray(3);
+    if (g_seen.keep) batch_keep(true);
 #define RANDOM(n) ((float)((seed = seed * 1103515245u + 12345u) >> 16 & 0x7fff) * (n) / 32768)
     for (int i = 0; i < MANY; i++) {
         const float x = RANDOM(1200) - 120, y = RANDOM(700) - 80, w = 8 + RANDOM(60), h = 8 + RANDOM(60), way = RANDOM(1) < 0.5f ? -1 : 1;
-        const float place[16] = { way * 2 * w / 960, 0, 0, x / 480 - 1, 0, -2 * h / 544, 0, 1 - y / 272, 0, 0, 1, 0, 0, 0, 0, 1 };
+        const float s = g_seen.size, place[16] = { s * way * 2 * w / 960, 0, 0, s * (x / 480 - 1) + g_seen.x, 0, s * -2 * h / 544, 0, s * (1 - y / 272) + g_seen.y, 0, 0, 1, 0, 0, 0, 0, 1 };
         const float colour[4] = { 1, RANDOM(1) < 0.1f ? 0.5f : 1, 1, 1 };
         Vertex v[4];
         for (int k = 0; k < 4; k++) v[k] = (Vertex){ (float)(k & 1), (float)(k >> 1), 0, (float)(k & 1), (float)(k >> 1), { 255, 255, 255, 255 } };
@@ -182,8 +184,10 @@ static void many(unsigned p, const unsigned pages[3], unsigned seed, bool joined
         VertexAttribPointer(2, 2, 0x1406, 0, sizeof(Vertex), &v[0].u);
         if (joined) DrawElements(4, 6, 0x1403, order); else DrawElements(5, 4, 0x1403, strip);
     }
+    if (g_seen.keep) batch_keep(false);
     Disable(0x0BE2);
 }
+static void test_again(unsigned p, const unsigned pages[3], const char *path);
 static void test_many(unsigned p, const char *path) {
     static uint8_t first[sizeof g_picture];
     unsigned pages[3];
@@ -217,6 +221,60 @@ static void test_many(unsigned p, const char *path) {
     const BatchCount c = batch_count();
     CHECK(c.left_out > 32 * MANY / 20 && c.joined + c.left_out == 32 * MANY && c.calls * 2 < c.joined && !c.too_many);
     printf("%u drawings: %u joined in %u calls, %u outside\n", c.drawings, c.joined, c.calls, c.left_out);
+    test_again(p, pages, path);
+}
+
+// What was kept is shown again, from somewhere else, several frames long: the same picture as when all of it is drawn anew
+static void test_again(unsigned p, const unsigned pages[3], const char *path) {
+    static const float from[][3] = { { 1, 0, 0 }, { 1, 0.07f, -0.05f }, { 0.95f, -0.02f, 0.04f }, { 1.08f, 0.1f, 0 } };
+    static uint8_t first[sizeof g_picture];
+    CHECK(!batch_is_kept());
+    for (unsigned frame = 0; frame < 24; frame++) {                          // (the buffer begins from the start again meanwhile)
+        const float *f = from[frame % 4];
+        g_seen.keep = true; g_seen.size = 1; g_seen.x = g_seen.y = 0;
+        many(p, pages, frame + 1, true);
+        bench_gl_frame();
+        CHECK(batch_is_kept() && !batch_why_not_kept());
+        for (int again = 0; again < 3; again++) {
+            const bool look = again == 2 && frame % 5 == 0;
+            if (look) gpu_want_picture(path);
+            ClearColor(0, 0, 1, 1);
+            Clear(0x4100);
+            const float to[16] = { f[0], 0, 0, f[1], 0, f[0], 0, f[2], 0, 0, 1, 0, 0, 0, 0, 1 };
+            batch_show_again(to);
+            bench_gl_frame();
+            if (!look) continue;
+            take_picture();
+            memcpy(first, g_picture, sizeof first);
+            g_seen.keep = false; g_seen.size = f[0]; g_seen.x = f[1]; g_seen.y = f[2];
+            gpu_want_picture(path);
+            many(p, pages, frame + 1, true);
+            bench_gl_frame();
+            take_picture();
+            int others = 0;
+            for (size_t i = 0; i < sizeof first; i++) others += abs(first[i] - g_picture[i]) > 2;
+            CHECK(others < 60);                  // (an edge right between two points may fall to either side)
+            if (others) printf("frame %u: %d numbers are others when it is shown again\n", frame, others);
+        }
+    }
+    g_seen.keep = false; g_seen.size = 1; g_seen.x = g_seen.y = 0;
+    // What can't be shown again says so
+    batch_keep(true);
+    Clear(0x4100);
+    batch_keep(false);
+    CHECK(!batch_is_kept() && batch_why_not_kept());
+    batch_keep(true);
+    batch_keep(false);
+    CHECK(batch_is_kept());
+    unsigned t;
+    GenTextures(1, &t);
+    BindTexture(0x0DE1, t);
+    static const uint16_t pixels[64];
+    batch_keep(true);
+    TexImage2D(0x0DE1, 0, 0x1908, 8, 8, 0, 0x1908, 0x8033, pixels);
+    batch_keep(false);
+    CHECK(!batch_is_kept());
+    bench_gl_frame();
 }
 
 // The game thinks of a smaller screen than its picture has: parts of it that touch still touch, and all of it is all of it

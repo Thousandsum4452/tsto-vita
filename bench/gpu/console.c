@@ -32,6 +32,7 @@ int sceCtrlPeekBufferPositive(int port, SceCtrlData *pad, int n) {
     static uint64_t since;
     (void)port; (void)n;
     memset(pad, 0, sizeof *pad);
+    pad->timeStamp = plat_us();
     pad->lx = pad->ly = pad->rx = pad->ry = 128;
     if (plat_ms() - g_asked_for_fingers > 200) control_menu();               // (a menu that waits for its buttons to be let go)
     const PadState now = control_pad();          // bench/control.sh "hold 100 cross"
@@ -51,6 +52,7 @@ int sceTouchPeek(SceUInt32 port, SceTouchData *d, SceUInt32 n) {
     g_asked_for_fingers = plat_ms();
     control_menu();
     memset(d, 0, sizeof *d);
+    d->timeStamp = plat_us();
     if (control_touch(&x, &y)) { d->reportNum = 1; d->report[0].x = (SceInt16)(x * 2); d->report[0].y = (SceInt16)(y * 2); }
     return 1;
 }

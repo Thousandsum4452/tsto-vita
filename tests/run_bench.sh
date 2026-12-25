@@ -25,9 +25,15 @@ check content src/server/content.c                                              
 check packages $CONTENT "$OUT/deflate.o"                                                 # unpacking it, the next start, repairs
 check server src/server/login.c src/server/town.c src/server/towns.c src/server/pb.c src/server/http.c $CONTENT "$OUT/deflate.o"   # login and town
 check touch src/game/touch.c                                                    # from the touch screen to the game
-check ui $(ls src/ui/*.c) src/game/buttons.c src/server/towns.c src/server/pb.c    # what the menus do and how they are drawn, the buttons
+check ui $(ls src/ui/*.c) src/game/buttons.c src/game/size.c src/server/towns.c src/server/pb.c    # what the menus do and how they are drawn, the buttons
 check sound src/audio/sound_memory.c                                              # the sound library's own memory
 check java $(ls src/jni/*.c) src/server/content.c                                # the Java stand-ins
+$CC $CFLAGS -o "$OUT/test_album" tests/test_album.c src/content/album.c src/content/pack.c "$OUT/deflate.o" $CORE $ANDROID $LIBS       # the pictures' file: five starts, one after the other
+rm -rf "$OUT/album" && mkdir -p "$OUT/album"
+for start in first kept cut damaged other; do
+    TSTO_BENCH_DIR=$OUT/album run "$OUT/test_album" $start > "$OUT/album.txt" 2>&1 || { grep -a "FAIL" "$OUT/album.txt" || tail -5 "$OUT/album.txt"; exit 1; }
+    tail -1 "$OUT/album.txt"
+done
 check home src/setup/livearea.c src/setup/zip.c                                  # the picture on the home screen
 
 # The graphics: the real vitaGL on a stand-in for the Vita's chip. Needs a VitaSDK for its headers.

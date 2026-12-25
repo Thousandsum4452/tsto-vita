@@ -8,6 +8,42 @@
 - Opening a very big town faster.
 - A way to skip time.
 
+## 0.4.5 (25 December 2026)
+
+Checked on the PC test setup, with a town of 8,700 buildings. Not tried on a real Vita yet.
+
+- Two crashes in very big towns are fixed: one in a save after some minutes of play, one on the way to the friends' map and back.
+- Buildings appear in time when you move the map. The pictures of your town are put side by side in one file while you play. So the first session is still the slowest. The file takes 60 to 170 MB on the card.
+- Smoother: up to now quick and slow pictures came in turns, which looked like a stutter.
+- 60 frames a second where the town is empty enough for it. The fullest places of a very big town stay at 30.
+
+## 0.4.4 (25 December 2026)
+
+Tried on a real Vita in the biggest test town, for 10 minutes: 27 to 31 frames a second, with small stutters. Then it crashed in a save. 0.4.5 fixes that.
+
+- The game no longer freezes after you give jobs at a depot (metal, plastic, glass) in a big town.
+- The tool to select an area runs smoothly.
+- Five sizes for the game's buttons, without a restart. The town and the picture stay as they are.
+- While you move buildings, hold L to press the four buttons at the lower left with the D-pad.
+- The buttons of the Vita are shown in more windows.
+- The START menu shows small pictures from your own copy of the game.
+
+## 0.4.3 (25 December 2026)
+
+Tried on a real Vita in the biggest test town: 17 minutes without a crash.
+
+- The touch screen takes every tap. Before, a tap was lost when your finger rolled a little.
+- Roads, pavements and rivers can be laid with the D-pad.
+- A tidier START menu, with pages for cheats and video.
+
+## 0.4.2 (24 December 2026)
+
+Tried on a real Vita in the biggest test town: 27 to 30 frames a second, open after 75 seconds, no crash.
+
+- The buttons for EA's account in the friends' window no longer crash the game.
+- The frame around the chosen button fits the button.
+- A donut picture for the app's bubble on the home screen, made from your own copy of the game.
+
 ## 0.4.1 (24 December 2026)
 
 Started on a real Vita: the biggest test town (8,700 buildings) opens in 79 seconds. The fixes below were checked on the PC test setup.

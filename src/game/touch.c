@@ -74,3 +74,28 @@ void touch_lift_all(void) {
     for (int k = 0; k < FINGERS; k++) if (g_fingers[k].used) { g_fingers[k].used = false; add(UP, k, g_fingers[k].x, g_fingers[k].y); }
     while (g_n) touch_deliver();
 }
+
+// The game knows a finger by its place: "the one that was at x, y is at ... now", "the one at x, y went up". When there is none at exactly that place, it forgets
+// all fingers and all they did since the last frame (libscorpio 0x12d11d4). So what it is told has to follow from what it was told before.
+//
+// And a tap has to stay a tap. Android leaves out moves of 20 pixels or less until a finger has been down a moment; here they are left out until the
+// finger has gone further than that once, however long it takes, or a slow tap would be a small drag. A finger that never went that far
+// goes up where it came down, as far as the game knows. (Up to 0.4.2 it was told the real place: of all taps with a finger that rolled by 2 pixels none worked.)
+bool touch_as_told(int what, int finger, int *x, int *y, int *was_x, int *was_y) {
+    enum { SMALL = 20 };
+    static struct { bool down, moves; int x, y; } told[FINGERS];
+    if (finger < 0 || finger >= FINGERS) return false;
+    const int dx = *x - told[finger].x, dy = *y - told[finger].y;
+    *was_x = told[finger].x;
+    *was_y = told[finger].y;
+    if (what == DOWN) { told[finger].down = true; told[finger].moves = false; }
+    else if (!told[finger].down) return false;
+    else if (what == UP) { told[finger].down = false; *x = *was_x; *y = *was_y; }
+    else {
+        if (dx > SMALL || dx < -SMALL || dy > SMALL || dy < -SMALL) told[finger].moves = true;
+        if (!told[finger].moves) return false;
+    }
+    told[finger].x = *x;
+    told[finger].y = *y;
+    return true;
+}

@@ -20,11 +20,12 @@ typedef struct Entry { const int32_t *key; struct Entry *next; int32_t count, ki
 typedef struct { Entry *first[KINDS]; } History; // (the start of the game's object)
 typedef int (*Same)(int kind, const int32_t *entry, const int32_t *wanted);
 
+typedef struct { uint32_t *next, *head, *tail, rows; } Rows;                 // by one of the numbers. Numbers of entries + 1; 0: none. rows: a power of two
 typedef struct {
     Entry *first, *last;                         // as far as it is known
-    uint32_t n, room, rows;                      // rows: a power of two
+    uint32_t n, room;
     Entry **entry;
-    uint32_t *next[FIELDS], *head[FIELDS], *tail[FIELDS];                    // numbers + 1; 0: none
+    Rows by[FIELDS];                             // made when somebody asks by it: nearly always the first does it. (Up to 0.4.4 all were made: 5 MB in the biggest town)
 } Index;
 static const History *g_history;                 // whose lists these are
 static Index g_index[KINDS];
@@ -32,9 +33,10 @@ static Same g_same;
 static int (*g_sum)(const History *h, int kind, const int32_t *wanted);
 static void *(*g_clear[4])(void *h);
 
+static void forget_rows(Rows *r) { free(r->next); free(r->head); free(r->tail); memset(r, 0, sizeof *r); }
 static void forget(Index *x) {
     free(x->entry);
-    for (int f = 0; f < FIELDS; f++) { free(x->next[f]); free(x->head[f]); free(x->tail[f]); }
+    for (int f = 0; f < FIELDS; f++) forget_rows(&x->by[f]);
     memset(x, 0, sizeof *x);
 }
 static void forget_all(void) {
@@ -47,33 +49,32 @@ static int fields_of(int kind) {
     if ((kind >= 16 && kind <= 20) || kind == 161 || kind == 35 || kind == 39) return 3;                   // (of 4, some of them)
     return kind == 71 ? 2 : kind == 41 || kind == 78 || kind == 175 ? 1 : 0;
 }
-static uint32_t row_of(const Index *x, int32_t value) { return ((uint32_t)value * 2654435761u >> 7) & (x->rows - 1); }
-static void put_in_rows(Index *x, uint32_t i) {
-    for (int f = 0, n = fields_of(x->entry[i]->kind); f < n; f++) {
-        uint32_t row = row_of(x, x->entry[i]->key[f]);
-        x->next[f][i] = 0;
-        if (x->tail[f][row]) x->next[f][x->tail[f][row] - 1] = i + 1; else x->head[f][row] = i + 1;
-        x->tail[f][row] = i + 1;
-    }
+static uint32_t row_of(const Rows *r, int32_t value) { return ((uint32_t)value * 2654435761u >> 7) & (r->rows - 1); }
+static void put_in_row(Rows *r, uint32_t i, int32_t value) {
+    const uint32_t row = row_of(r, value);
+    r->next[i] = 0;
+    if (r->tail[row]) r->next[r->tail[row] - 1] = i + 1; else r->head[row] = i + 1;
+    r->tail[row] = i + 1;
+}
+static bool make_rows(Index *x, int f) {
+    Rows *r = &x->by[f];
+    forget_rows(r);
+    r->rows = x->room / 4;
+    r->next = malloc(x->room * sizeof *r->next);
+    r->head = calloc(r->rows, sizeof *r->head);
+    r->tail = calloc(r->rows, sizeof *r->tail);
+    if (!r->next || !r->head || !r->tail) { forget_rows(r); return false; }
+    for (uint32_t i = 0; i < x->n; i++) put_in_row(r, i, x->entry[i]->key[f]);
+    return true;
 }
 static bool grow(Index *x) {
-    uint32_t room = x->room ? x->room * 2 : 256;
+    const uint32_t room = x->room ? x->room * 2 : 256;
     Entry **entry = realloc(x->entry, room * sizeof *entry);
-    if (entry) x->entry = entry;
     bool ok = entry != NULL;
-    for (int f = 0; ok && f < FIELDS; f++) {
-        uint32_t *next = realloc(x->next[f], room * sizeof *next);
-        if (next) x->next[f] = next;
-        free(x->head[f]);
-        free(x->tail[f]);
-        x->head[f] = calloc(room, sizeof(uint32_t));
-        x->tail[f] = calloc(room, sizeof(uint32_t));
-        ok = next && x->head[f] && x->tail[f];
-    }
-    if (!ok) { forget(x); return false; }
-    x->room = x->rows = room;
-    for (uint32_t i = 0; i < x->n; i++) put_in_rows(x, i);
-    return true;
+    if (ok) { x->entry = entry; x->room = room; }
+    for (int f = 0; ok && f < FIELDS; f++) ok = !x->by[f].rows || make_rows(x, f);
+    if (!ok) forget(x);
+    return ok;
 }
 // The index of a list as it is now; NULL: it is short, or there is no memory
 static Index *index_of(const History *h, int kind) {
@@ -91,7 +92,8 @@ static Index *index_of(const History *h, int kind) {
     for (Entry *e = x->first ? x->last->next : first; e; e = e->next) {
         if (x->n == x->room && !grow(x)) return NULL;
         x->entry[x->n] = e;
-        put_in_rows(x, x->n++);
+        for (int f = 0; f < FIELDS; f++) if (x->by[f].rows) put_in_row(&x->by[f], x->n, e->key[f]);
+        x->n++;
         x->first = first;
         x->last = e;
     }
@@ -104,14 +106,24 @@ static int field_to_use(int kind, const int32_t *wanted) {
     return -1;
 }
 
+// The numbers of those that may be the same are linked, from here on; false: there is no memory for the rows
+static bool rows_for(Index *x, int f, const int32_t *wanted, const uint32_t **next, uint32_t *first) {
+    if (!x || f < 0 || (!x->by[f].rows && !make_rows(x, f))) return false;
+    const Rows *r = &x->by[f];
+    *next = r->next;
+    *first = r->head[row_of(r, wanted[f])];
+    return true;
+}
+
 // The first entry like this one, and the last of the list (for a new one)
 Entry *history_find(const History *h, int kind, const int32_t *wanted, Entry **last);
 Entry *history_find(const History *h, int kind, const int32_t *wanted, Entry **last) {
     Index *x = index_of(h, kind);
-    int f = field_to_use(kind, wanted);
-    if (x && f >= 0) {
+    const uint32_t *next;
+    uint32_t i;
+    if (rows_for(x, field_to_use(kind, wanted), wanted, &next, &i)) {
         *last = x->last;
-        for (uint32_t i = x->head[f][row_of(x, wanted[f])]; i; i = x->next[f][i - 1])
+        for (; i; i = next[i - 1])
             if (g_same(kind, x->entry[i - 1]->key, wanted)) return x->entry[i - 1];
         return NULL;
     }
@@ -125,10 +137,11 @@ Entry *history_find(const History *h, int kind, const int32_t *wanted, Entry **l
 
 static int sum(const History *h, int kind, const int32_t *wanted) {
     Index *x = index_of(h, kind);
-    int f = field_to_use(kind, wanted);
-    if (!x || f < 0) return g_sum(h, kind, wanted);
+    const uint32_t *next;
+    uint32_t i;
+    if (!rows_for(x, field_to_use(kind, wanted), wanted, &next, &i)) return g_sum(h, kind, wanted);
     int all = 0;
-    for (uint32_t i = x->head[f][row_of(x, wanted[f])]; i; i = x->next[f][i - 1])
+    for (; i; i = next[i - 1])
         if (g_same(kind, x->entry[i - 1]->key, wanted)) all += x->entry[i - 1]->count;
     return all;
 }

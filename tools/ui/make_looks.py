@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the menus' other looks and packs each into a file of its own (src/ui/player.c reads the one that is chosen):
 
-    python3 tools/ui/make_looks.py [FOLDER]        ui/donut.bin, ui/covers.bin, ui/desktop.bin
+    python3 tools/ui/make_looks.py [FOLDER]        ui/icons.bin (for the first look), ui/donut.bin, ui/covers.bin, ui/desktop.bin
 
 Needs cairocffi. Everything is drawn here, our own design: nothing in it comes from the game, the show or a maker of players. The files
 are like ui.bin (make_ui.py). "back": the player, or the whole picture. "tray": what the dock stands on. "tile", "cover", "large", "dock", "dockbig":
@@ -11,10 +11,10 @@ Where things are is in player.c as well: g_looks.
 import math, os, random, struct, sys, zlib
 import cairocffi as C
 
-ICONS = ("play", "event", "donut", "pad", "pic", "size", "tips", "fps", "look", "town", "save", "touch")
+ICONS = ("play", "event", "donut", "pad", "pic", "size", "tips", "fps", "look", "town", "save", "touch", "cheat", "video")
 W, H, PI, INK = 960, 544, math.pi, (.08, .07, .13)
 
-SQ = {'play':('ffffff','cfe8f8'),'event':('ff8066','e0503c'),'donut':('ffd84a','f2b616'),'pad':('8fc8ff','5a9fe8'),'pic':('c79aff','9f6ae0'),'town':('ff9fce','ee6cab'),'save':('ffb056','ee8424'),'size':('ffe9a8','f2c45c'),'tips':('7fe0d2','42b8aa'),'fps':('b8c2d8','8a96b4'),'look':('ffd0a0','f0a860'),'touch':('a8e89a','62c04f')}
+SQ = {'play':('ffffff','cfe8f8'),'event':('ff8066','e0503c'),'donut':('ffd84a','f2b616'),'pad':('8fc8ff','5a9fe8'),'pic':('c79aff','9f6ae0'),'town':('ff9fce','ee6cab'),'save':('ffb056','ee8424'),'size':('ffe9a8','f2c45c'),'tips':('7fe0d2','42b8aa'),'fps':('b8c2d8','8a96b4'),'look':('ffd0a0','f0a860'),'touch':('a8e89a','62c04f'),'cheat':('d8b0ff','a874ee'),'video':('8fd8ff','4fb0ee')}
 
 def rgb(h): return tuple(int(h[i:i+2],16)/255 for i in (0,2,4))
 def setc(c,k,a=1):
@@ -70,6 +70,15 @@ def icon(c,n,x,y,s=1,lw=3):
         box(c,-20,-13,40,26,6,'2c3158',lw)
         for dx,dy in ((0,-6),(6,0),(0,6),(-6,0)): c.rectangle(-9+dx-2.6,dy-2.6,5.2,5.2); setc(c,'ffffff'); c.fill()
         circ(c,9,0,6.5,None,0); c.new_path(); c.arc(9,0,6.2,0,2*PI); setc(c,'ffd84a'); c.set_line_width(2.6); c.stroke(); circ(c,9,0,2.4,'ffd84a',0)
+    if n=='cheat':                               # a wand with a star
+        c.set_line_cap(C.LINE_CAP_ROUND)
+        for q,l in ((INK,9),('ffffff',4.4)): c.new_path(); c.move_to(-14,15); c.line_to(2,-1); setc(c,q); c.set_line_width(l); c.stroke()
+        poly(c,[((13.5 if i%2==0 else 5.8)*math.sin(i*PI/5)+6,-(13.5 if i%2==0 else 5.8)*math.cos(i*PI/5)-6) for i in range(10)],'ffd84a',lw)
+        for x,y,r in ((-13,-9,2.6),(15,12,2.6),(-4,-16,1.9)): circ(c,x,y,r,'ffffff',1.6)
+    if n=='video':                               # a television with ears
+        c.set_line_cap(C.LINE_CAP_ROUND); setc(c,INK); c.set_line_width(3.4); c.new_path(); c.move_to(-9,-19); c.line_to(-1,-10); c.line_to(8,-19); c.stroke()
+        box(c,-19,-11,38,27,5,'c98a55',lw); box(c,-14,-7,21,18,5,'bdf0ff',2.4)
+        c.new_path(); c.arc(-6,0,5,PI*1.02,PI*1.5); setc(c,'ffffff'); c.set_line_width(2.4); c.stroke(); circ(c,13,-3,2.5,'ffd84a',1.6); circ(c,13,5,2.5,'e8504a',1.6)
     c.restore()
 def donut(c,x,y,r,h,lw=4,col='ff8fc4',n=9,seed=2):
     circ(c,x,y,r,'e0a55c',lw); rnd=random.Random(seed); c.new_path()
@@ -214,6 +223,7 @@ def main():
     to = sys.argv[1] if len(sys.argv) > 1 else "ui"
     whole = lambda name, s: (name, s, s.get_height())
     tile = (b"tile", *strip(36, lambda c, n: ic(c, n, 0, 0, 32))); plain = (b"tile", *strip(40, lambda c, n: icon(c, n, 0, 0, .92)))
+    write(os.path.join(to, "icons.bin"), [plain])
     write(os.path.join(to, "donut.bin"), [whole(b"back", back_donut()), plain])
     write(os.path.join(to, "covers.bin"), [whole(b"back", back_covers()), tile, (b"cover", *strip(172, cover))])
     write(os.path.join(to, "desktop.bin"), [whole(b"back", back_desktop()), whole(b"tray", tray()), tile, (b"large", *strip(164, big)),

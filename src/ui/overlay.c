@@ -99,6 +99,25 @@ static void make_cross(int size, int step) {     // on the real screen. For the 
         g_cross[on].h = step + size;
     }
 }
+// A tile in the way of the game's: the button that is held, and below it the D-pad. Yellow while it is held
+static void make_edit(uint32_t *out, int size, PadButton button, bool held) {
+    static uint32_t text[CROSS_W * CROSS_W];
+    const float middle = (float)size / 2, round = (float)size * 0.12f;
+    for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) {
+        const float px = (float)x + 0.5f - middle, py = (float)y + 0.5f - middle, ax = (px < 0 ? -px : px) - middle + round, ay = (py < 0 ? -py : py) - middle + round;
+        const float qx = ax > 0 ? ax : 0, qy = ay > 0 ? ay : 0, in = (round * round - qx * qx - qy * qy) / (2 * round) + 0.5f, tile = in < 0 ? 0 : in > 1 ? 1 : in;
+        const uint32_t a = (uint32_t)((held ? 235 : 178) * tile);
+        out[y * size + x] = held ? a << 24 | (uint32_t)(38 * tile) << 16 | (uint32_t)(196 * tile) << 8 | a : a << 24;
+    }
+    memset(text, 0, sizeof text);
+    const Canvas c = { text, CROSS_W, size, size, 0 };
+    const char *const line[2] = { g_keys[button], UI_DPAD };
+    for (int i = 0; i < 2; i++) {
+        const int w = draw_width(SMALL_TEXT, line[i]);
+        draw_text(&c, SMALL_TEXT, (size - w) / 2, i ? size / 2 - 2 : 0, size / 2 + 2, line[i], WHITE, size);
+    }
+    for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) if (text[y * CROSS_W + x]) out[y * size + x] = text[y * CROSS_W + x] | 0xff000000u;
+}
 static void show_sign(const Canvas *c, PadButton b, int x, int y) {
     if (b == PAD_NONE) return;
     const char *key = g_keys[b];
@@ -140,7 +159,18 @@ void overlay_draw(uint32_t *pixels, int stride, int w, int h) {
         const Sprite s = { g_cross[v->collecting].pixels, CROSS_W, g_cross[0].h };
         draw_picture(&screen, &s, v->cross_x * w / game_w, v->cross_y * h / game_h);
     }
-    for (int i = 0; i < 3; i++) if (v->sign[i].on) show_sign(&screen, v->sign[i].button, v->sign[i].x * w / game_w, v->sign[i].y * h / game_h);
+    if (v->edit_size) {                          // the edit mode's cross: its middle says that this button and the D-pad belong together
+        static struct { Sprite s; PadButton of; int size; bool held; } made;
+        static uint32_t room[CROSS_W * CROSS_W];
+        const int size = v->edit_size * w / game_w > CROSS_W ? CROSS_W : v->edit_size * w / game_w;
+        if (made.size != size || made.of != v->edit_button || made.held != v->edit_held) {
+            make_edit(room, size, v->edit_button, v->edit_held);
+            made.s = (Sprite){ room, size, size };
+            made.of = v->edit_button; made.size = size; made.held = v->edit_held;
+        }
+        draw_picture(&screen, &made.s, v->edit_x * w / game_w, v->edit_y * h / game_h);
+    }
+    for (size_t i = 0; i < sizeof v->sign / sizeof *v->sign; i++) if (v->sign[i].on) show_sign(&screen, v->sign[i].button, v->sign[i].x * w / game_w, v->sign[i].y * h / game_h);
     if (v->what == VIEW_FRAME) {
         static const int8_t beat[8] = { 0, 0, 0, 1, 1, 1, 1, 0 };            // it breathes a little, so that it is seen
         const int out = 4 + beat[plat_ms() / 90 % 8];

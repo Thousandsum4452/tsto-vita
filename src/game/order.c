@@ -12,6 +12,7 @@
 // The rows are a copy. They are trusted for one frame, as long as the game's list is as we left it and no building in it was moved.
 // (bench/run.sh with CHECK_ORDER=1 does everything both ways and compares.)
 #include "order.h"
+#include "still.h"
 #include "../core/log.h"
 #include <limits.h>
 #include <stddef.h>
@@ -230,6 +231,39 @@ static bool read_all(const Order *o) {
     return true;
 }
 
+// Between two that are put in, in the same frame, a few were taken out of the game's list, and a few in it were moved: the rows can follow
+enum { FEW = 64 };
+static Building *g_moved[FEW];
+static int g_moved_n;
+static bool follow(const Order *o) {             // false: something else happened
+    const int n = count_of(o);
+    if (n > g_count || g_count - n > FEW) return false;
+    int row = 0, at = 0;
+    Building ***block = o->begin.block, **p = o->begin.at;
+    for (int i = 0; i < n;) {
+        if (row == g_rows) return false;
+        if (at == g_row[row].n) { row++; at = 0; continue; }
+        if (g_row[row].b[at] == *p) {
+            at++;
+            i++;
+            if (++p == *block + BLOCK) p = *++block;
+        } else {
+            if (g_count == n) return false;
+            const int rows = g_rows;
+            take_out(row, at);
+            if (g_rows != rows) at = 0;
+        }
+    }
+    while (g_count > n) { if (at == g_row[row].n) { row++; at = 0; } take_out(row, at); }
+    for (int i = 0; i < g_moved_n; i++)
+        for (int r = 0; r < g_rows; r++) for (int k = 0; k < g_row[r].n; k++) if (g_row[r].b[k] == g_moved[i]) {
+            g_row[r].one[k] = one_of(g_moved[i]);
+            measure(&g_row[r]);
+        }
+    g_moved_n = 0;
+    return true;
+}
+
 // Writes those from `index` to `end` into the game's list
 static void write_back(Order *o, int index, int end) {
     int r = 0, k = index;                        // which one in which row
@@ -250,9 +284,11 @@ static void write_back(Order *o, int index, int end) {
 static int insert_into(Order *o, void *building, int depth, int *counter) {
     Building *b = building;
     g_changes++;
-    if (o != g_order || o->begin.at != g_begin || o->end.at != g_end || !g_trusted || count_of(o) != g_count) {
+    if (o != g_order || o->begin.at != g_begin || o->end.at != g_end || !g_trusted || count_of(o) != g_count || g_moved_n) {
+        const bool same = o == g_order && g_trusted && follow(o);
         g_order = NULL;
-        if (!read_all(o)) return g_insert(o, b, depth, counter);
+        g_moved_n = 0;
+        if (!same && !read_all(o)) return g_insert(o, b, depth, counter);
     }
     g_same = g_same_end = g_count;
     g_failed = false;
@@ -281,7 +317,11 @@ void order_new_frame(void) { g_trusted = false; }
 // A building gets another place: its numbers are old from now on. (All in the rows have theirs worked out, and a new one doesn't yet.)
 typedef void (*Move)(void *a, void *b, void *c, void *d);
 static Move g_move[3];
-static void moved(void *building) { if (*known(building)) g_trusted = false; }
+static void moved(void *building) {
+    still_not();
+    if (!*known(building) || !g_trusted) return;
+    if (g_moved_n == FEW) g_trusted = false; else g_moved[g_moved_n++] = building;
+}
 static void move_0(void *a, void *b, void *c, void *d) { moved(a); g_move[0](a, b, c, d); }
 static void move_1(void *a, void *b, void *c, void *d) { moved(b); g_move[1](a, b, c, d); }
 static void move_2(void *a, void *b, void *c, void *d) { moved(a); g_move[2](a, b, c, d); }
@@ -289,6 +329,94 @@ static void move_2(void *a, void *b, void *c, void *d) { moved(a); g_move[2](a, 
 typedef int (*ToTheEnd)(void *sorter, void *building);
 static ToTheEnd g_to_the_end;
 static int to_the_end(void *sorter, void *building) { g_trusted = false; g_changes++; return g_to_the_end(sorter, building); }
+
+// The whole list made anew: sorted, then every building put in again. The game does that whenever an area is selected and when it is let go, and up to three times in one frame when
+// a change is confirmed or taken back: each time a third of a second on a Vita in a town of 9,000. Mostly nothing was moved, or a few were.
+// So the order that came out last is kept. When it was for the same buildings, only those that changed since then are taken out and put in again.
+typedef struct { const uintptr_t *functions; Order all; uint32_t a; Order next; } Sorter;            // next: where it is made; afterwards it is the same as `all`
+_Static_assert(offsetof(Sorter, all) == 4 && offsetof(Sorter, next) == 48, "the game's layout");
+enum { MOST_CHANGED = 1024 };
+static int (*g_all_anew)(Sorter *s);
+static int (*g_depth)(void);
+static struct { Building **b; uint32_t *is; int n, room; uint32_t who[2]; } g_last;                 // is: a number for all that the order of this building depends on
+static uint32_t what_is(Building *b) {
+    if (!*known(b)) g_work_out(b);
+    uint32_t s = 2166136261u;
+    for (int k = X0; k <= Y; k += 4) s = (s ^ (uint32_t)AT(b, k)) * 16777619u;
+    s = (s ^ (uint32_t)AT(b, HELD_BY)) * 16777619u;
+    s = (s ^ (uint32_t)AT(b, KIND)) * 16777619u;
+    return (s ^ (uint32_t)AT(b, TURNED)) * 16777619u;
+}
+static void who_is_there(const Order *o, uint32_t who[2]) {                    // in whatever order they are
+    Building ***block = o->begin.block, **p = o->begin.at;
+    who[0] = who[1] = 0;
+    for (int left = count_of(o); left; left--) {
+        const uint32_t s = (uint32_t)(uintptr_t)*p * 2654435761u;
+        if (++p == *block + BLOCK) p = *++block;
+        who[0] += s ^ s >> 15;
+        who[1] ^= s * 40503u ^ s >> 13;
+    }
+}
+static int first_in(const void *a, const void *b) {                            // as the game sorts them: from the back of the town to the front
+    Building *const x = *(Building *const *)a, *const y = *(Building *const *)b;
+    const int by = (AT(x, X) < AT(y, X)) - (AT(x, X) > AT(y, X));
+    return by ? by : (AT(x, Y) < AT(y, Y)) - (AT(x, Y) > AT(y, Y));
+}
+static bool only_changed(Sorter *s, int n) {
+    Building *changed[MOST_CHANGED];
+    int c = 0;
+    uint32_t who[2];
+    if (!n || n != g_last.n || n != count_of(&s->next)) return false;
+    who_is_there(&s->all, who);
+    if (who[0] != g_last.who[0] || who[1] != g_last.who[1]) return false;
+    g_order = NULL;
+    drop_rows();
+    for (int i = 0; i < n; i++) {
+        Building *b = g_last.b[i];
+        if (i + 6 < n) { __builtin_prefetch((const char *)g_last.b[i + 6] + X0); __builtin_prefetch((const char *)g_last.b[i + 6] + HELD_BY); }
+        if (what_is(b) != g_last.is[i]) {
+            if (c == MOST_CHANGED) return false;
+            changed[c++] = b;
+            continue;
+        }
+        const One one = one_of(b);
+        if (!put(g_count / FILL, g_count % FILL, b, &one)) return false;
+    }
+    qsort(changed, (size_t)c, sizeof *changed, first_in);
+    g_failed = false;
+    g_again.n = 0;
+    int counter = 0;
+    for (int i = 0; i < c && !g_failed; i++) insert(changed[i], g_depth(), &counter);
+    if (g_failed || g_count != n) return false;  // (nothing was written yet)
+    write_back(&s->all, 0, n);
+    write_back(&s->next, 0, n);
+    g_trusted = false;
+    g_changes++;
+    return true;
+}
+static int all_anew(Sorter *s) {
+    const bool done = only_changed(s, count_of(&s->all));
+    const int result = done ? 1 : g_all_anew(s), n = count_of(&s->all);
+    g_last.n = 0;
+    if (n > g_last.room) {
+        const int room = n + n / 8;
+        void *b = realloc(g_last.b, (size_t)room * sizeof *g_last.b);
+        if (b) g_last.b = b;
+        void *is = realloc(g_last.is, (size_t)room * sizeof *g_last.is);
+        if (is) g_last.is = is;
+        if (!b || !is) return result;
+        g_last.room = room;
+    }
+    Building ***block = s->all.begin.block, **p = s->all.begin.at;
+    for (int i = 0; i < n; i++) {
+        g_last.b[i] = *p;
+        if (++p == *block + BLOCK) p = *++block;
+        g_last.is[i] = what_is(g_last.b[i]);
+    }
+    who_is_there(&s->all, g_last.who);
+    g_last.n = n;
+    return result;
+}
 
 #define WORK_OUT 0x10b49e8u
 #define PUT_BEFORE 0x10141a0u
@@ -300,6 +428,7 @@ static const struct { uint32_t at, code[4]; void *fn, *original; } g_places[] = 
     { 0x10b5378u, { 0xe92d4830u, 0xe28db008u, 0xe1a05000u, 0xe3a00000u }, (void *)move_1, &g_move[1] },
     { 0x10bd404u, { 0xe92d4df0u, 0xe28db018u, 0xed2d8b02u, 0xe24dd020u }, (void *)move_2, &g_move[2] },
     { 0xf1d620u, { 0xe92d4830u, 0xe28db008u, 0xe24dd028u, 0xe1a05001u }, (void *)to_the_end, &g_to_the_end },
+    { 0xf1d764u, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd06cu, 0xe5902044u }, (void *)all_anew, &g_all_anew },
 };
 
 void order_apply(const SoModule *m) {
@@ -311,6 +440,7 @@ void order_apply(const SoModule *m) {
         }
     g_work_out = (WorkOut)(m->base + WORK_OUT);
     g_put_before = (PutBefore)(m->base + PUT_BEFORE);
+    g_depth = (int (*)(void))(m->base + 0xff85ecu);
     for (size_t i = 0; i < sizeof g_places / sizeof *g_places; i++) {
         if (!g_places[i].fn) continue;
         void *original = so_hook_keep(m->base + g_places[i].at, g_places[i].fn);

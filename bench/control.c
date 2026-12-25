@@ -17,6 +17,7 @@
 // It is read and deleted when the lines before are done; then FILE.done says so.
 #include "control.h"
 #include "../src/android/bionic.h"
+#include "../src/content/album.h"
 #include "../src/core/log.h"
 #include "../src/game/donuts.h"
 #include "../src/game/game.h"
@@ -150,12 +151,14 @@ static bool next_line(const char *path) {
     else if (!strncmp(line, "tree", 4)) { const char *w = *(char **)(scorpio_base() + 0x1a459f4u); if (w) print_tree(*(char **)(w + 688), 0); }
     else if (sscanf(line, "touch %d %d", &x, &y) == 2) { g_touch.until = now + 150; g_touch.x = x; g_touch.y = y; until = now + 200; }
 #ifdef BENCH_MENU
-    else if (!strncmp(line, "start", 5)) { watch_pause(true); LOGI("bench", "the START menu says %d", (int)menu_pause()); watch_pause(false); }
+    else if (!strncmp(line, "start", 5)) { watch_pause(true); LOGI("bench", "the START menu says %d", (int)menu_pause()); watch_pause(false); game_settings("after the menu"); }
 #endif
 #ifdef REAL_GL
     else if (sscanf(line, "shot %199s", word) == 1) { gpu_want_picture(word); until = now + 2500; }
-    else if (!strncmp(line, "holds", 5) && guard_holds) guard_holds();
 #endif
+    else if (!strncmp(line, "holds", 5) && guard_holds) guard_holds();
+    else if (!strncmp(line, "album", 5)) { const AlbumCount a = album_count(); LOGI("bench", "album: %d pictures in %d pages, %d in memory (room %d); read %u pages in %u ms, unpacked %u", a.pictures, a.pages, a.in_memory, a.room, a.fetched, a.ms, a.read); }
+    else if (!strncmp(line, "pages", 5)) { const HeapPages h = heap_pages(); LOGI("bench", "small blocks: %u KB of pages, %u KB of them empty, %u KB in use", h.pages_kb, h.empty_kb, h.in_use_kb); }
     else if (sscanf(line, "say %199[^\n]", word) == 1) LOGI("bench", "%s", word);
     return true;
 }

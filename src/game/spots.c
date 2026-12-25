@@ -35,8 +35,9 @@ Spot spots_of(Part *p) {
 // What is seen of a button is mostly smaller than what a finger can hit: "Place" is a bar of 24 pixels in an area of 90. A button holds what it is drawn
 // with itself: a picture and what lies on it, once more for when it is pressed. Some have nothing of their own; then their pictures stand beside them, in
 // the same container or in containers there, and those count that lie within the area.
-enum { ITS_PICTURE = 244, ON_IT = 256, DEEP = 4, NEAR = 6 };
-typedef struct { const Spot *in; bool anywhere; float x0, y0, x1, y1; } Seen;
+// Where a picture is hung is in it as well: by its upper left corner, by another edge, or by its middle (0x130cdc4).
+enum { ITS_PICTURE = 244, ON_IT = 256, ON_IT_ELSE = 260, HUNG = 232, BY_RIGHT = 1, BY_MIDDLE = 2, BY_BOTTOM = 8, BY_MIDDLE_DOWN = 16, DEEP = 4, NEAR = 6 };
+typedef struct { const Spot *in; bool anywhere; const Spot *under; float x0, y0, x1, y1; } Seen;             // under: only what this lies on as a whole
 static void look_at_picture(Seen *s, const Part *p, const float above[16], int depth) {
     if (!p || !p->visible || p->hidden || depth > DEEP) return;
     float m[16];                                 // where it stands: the place of what it is in, and then its own
@@ -47,42 +48,69 @@ static void look_at_picture(Seen *s, const Part *p, const float above[16], int d
     if (what != IS_GRAPHIC && what != IS_RECT) return;
     const float w = AT(float, p, BIG_AS), h = AT(float, p, BIG_AS + 4);
     if (!(w >= 3 && h >= 3 && w < 2000 && h < 2000)) return;
-    const float ax = m[3], ay = m[7], bx = ax + m[0] * w, by = ay + m[5] * h;
+    const uint32_t hung = what == IS_GRAPHIC ? AT(uint32_t, p, HUNG) : 0;
+    const float ax = m[3] - m[0] * w * (hung & BY_RIGHT ? 1 : hung & BY_MIDDLE ? 0.5f : 0), bx = ax + m[0] * w;
+    const float ay = m[7] - m[5] * h * (hung & BY_BOTTOM ? 1 : hung & BY_MIDDLE_DOWN ? 0.5f : 0), by = ay + m[5] * h;
     const float x0 = ax < bx ? ax : bx, x1 = ax < bx ? bx : ax, y0 = ay < by ? ay : by, y1 = ay < by ? by : ay;
     if (!s->anywhere && (x0 < (float)(s->in->x - NEAR) || y0 < (float)(s->in->y - NEAR) || x1 > (float)(s->in->x + s->in->w + NEAR) || y1 > (float)(s->in->y + s->in->h + NEAR))) return;
+    if (s->under && (x0 > (float)s->under->x + 1 || y0 > (float)s->under->y + 1 || x1 < (float)(s->under->x + s->under->w - 1) || y1 < (float)(s->under->y + s->under->h - 1))) return;
     if (s->x0 > x0) s->x0 = x0;
     if (s->y0 > y0) s->y0 = y0;
     if (s->x1 < x1) s->x1 = x1;
     if (s->y1 < y1) s->y1 = y1;
 }
-static bool is_shape(const Seen *s, const Spot *button) {                    // (not only a small sign on it, and not something that fills the screen)
+// Not something that fills the screen; and when it only stands beside the button, not just a small sign on it. The button's own picture may be as small
+// as it likes: the arrow back in the corner of each window is 17x12 in an area of 44x44.
+static bool is_shape(const Seen *s, const Spot *button, bool own) {
     const float w = s->x1 - s->x0, h = s->y1 - s->y0;
-    return w >= 16 && h >= 12 && w * h * 8 > (float)(button->w * button->h) && w < (float)(button->w * 2 + 40) && h < (float)(button->h * 2 + 40);
+    return (own ? w >= 6 && h >= 6 : w >= 16 && h >= 12 && w * h * 8 > (float)(button->w * button->h)) && w < (float)(button->w * 2 + 40) && h < (float)(button->h * 2 + 40);
+}
+static Spot around(const Spot *button, const Seen *s) {
+    Spot one = *button;
+    one.x = (int)s->x0;
+    one.y = (int)s->y0;
+    one.w = (int)(s->x1 - s->x0);
+    one.h = (int)(s->y1 - s->y0);
+    return one;
+}
+static void place_of(const Part *p, float m[16]) {
+    memset(m, 0, 16 * sizeof *m);
+    m[0] = m[5] = m[10] = m[15] = 1;
+    ((void (*)(const Part *, float *))(g_base + PLACE_OF))(p, m);
+}
+static Seen look_beside(const Spot *button, const Spot *under) {              // at what is in the same container
+    Seen s = { button, false, under, 1e6f, 1e6f, -1e6f, -1e6f };
+    const Part *p = button->part, *in = p->parent;
+    float m[16];
+    if (!in || !in->parts) return s;
+    place_of(in, m);
+    for (Part **at = in->parts->first; at != in->parts->last; at++) if (*at && (*at)->active) look_at_picture(&s, *at, m, 0);
+    return s;
 }
 Spot spots_seen(const Spot *button) {
     const Part *p = button->part;
     if (!g_base || !p) return *button;
-    float m[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-    Seen s = { button, true, 1e6f, 1e6f, -1e6f, -1e6f };
-    if ((p->kind & WHAT) == BUTTON) {
-        ((void (*)(const Part *, float *))(g_base + PLACE_OF))(p, m);
+    float m[16];
+    Seen s = { button, true, NULL, 1e6f, 1e6f, -1e6f, -1e6f };
+    if ((p->kind & WHAT) == BUTTON || (p->kind & (TOUCHED | DRAGGED)) == (TOUCHED | DRAGGED)) {
+        place_of(p, m);
         look_at_picture(&s, AT(const Part *, p, ITS_PICTURE), m, 0);
         look_at_picture(&s, AT(const Part *, p, ON_IT), m, 0);
+        // What lies on it the other time, pressed: mostly the same place. Where it is beside the first, this is a switch with two boxes, and the frame goes round both
+        Seen other = { button, true, NULL, 1e6f, 1e6f, -1e6f, -1e6f };
+        look_at_picture(&other, AT(const Part *, p, ON_IT_ELSE), m, 0);
+        if (other.x1 > other.x0 && s.x1 > s.x0 && (other.x0 > s.x1 || other.x1 < s.x0)) {
+            if (s.x0 > other.x0) s.x0 = other.x0;
+            if (s.x1 < other.x1) s.x1 = other.x1;
+        }
     }
-    if (!is_shape(&s, button) && p->parent && p->parent->parts) {
-        const float none[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-        memcpy(m, none, sizeof m);
-        ((void (*)(const Part *, float *))(g_base + PLACE_OF))(p->parent, m);
-        s = (Seen){ button, false, 1e6f, 1e6f, -1e6f, -1e6f };
-        for (Part **at = p->parent->parts->first; at != p->parent->parts->last; at++) if (*at && (*at)->active) look_at_picture(&s, *at, m, 0);
+    if (is_shape(&s, button, true)) {
+        const Spot its = around(button, &s);
+        s = look_beside(button, &its);           // (the tile it lies on, if it does: the book of tasks)
+        return is_shape(&s, button, true) ? around(button, &s) : its;
     }
-    Spot one = *button;
-    if (!is_shape(&s, button)) return one;
-    one.x = (int)s.x0;
-    one.y = (int)s.y0;
-    one.w = (int)(s.x1 - s.x0);
-    one.h = (int)(s.y1 - s.y0);
-    return one;
+    s = look_beside(button, NULL);
+    return is_shape(&s, button, false) ? around(button, &s) : *button;
 }
 static void add(Search *s, Part *p, bool list) {
     if (s->n >= s->most) return;

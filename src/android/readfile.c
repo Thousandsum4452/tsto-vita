@@ -287,7 +287,7 @@ static size_t from_window(ReadFile *r, uint32_t at, uint8_t *dst, size_t n) {
 // packages, 5 to 10 ms for every one of them, and the same ones again a little later. So what was read stays here.
 // (0.2.9 to 0.3.5 kept whole files of up to 512 KB, 4 MB in all. Where a place needed more packages than went in there, each threw out the
 // next one: 330 KB were read for a picture of 5, 5 MB a second, for as long as one stayed.)
-enum { PIECE = 16 * 1024, PIECES = 512, AT_ONCE = 16, FEWEST = 12 * AT_ONCE, AHEAD = 4, AT_MOST = 10, ROWS = 1024, SPARE_LEFT = 14 << 20 };
+enum { PIECE = 16 * 1024, PIECES = 256, AT_ONCE = 16, FEWEST = 12 * AT_ONCE, AHEAD = 4, AT_MOST = 10, ROWS = 1024, SPARE_LEFT = 14 << 20 };
 typedef struct { uint8_t *data; uint32_t number, size, used_at; int id; int16_t next; } Piece;             // id -1: empty
 static Piece g_piece[PIECES];
 static int g_pieces;                             // so many have memory; it comes for AT_ONCE of them together
@@ -391,7 +391,11 @@ static bool from_pieces(int id, const char *path, uint32_t whole, uint32_t at, u
         const int mine = work_is_main_thread() ? 0 : 1;
         uint8_t *data = g_buffer[mine].data;
         pthread_mutex_lock(&g_buffer[mine].lock);
-        ok = from_package(id, path, begin, data, size, &(bool){ false }) == size;
+        bool kept = !mine && g_known_files.piece != NULL;
+        for (uint32_t i = 0; kept && i < count; i++) kept = g_known_files.piece(id, p + i, data + i * PIECE, size - i * PIECE < PIECE ? size - i * PIECE : PIECE);
+        ok = kept || from_package(id, path, begin, data, size, &(bool){ false }) == size;
+        for (uint32_t i = 0; ok && !kept && !mine && g_known_files.piece_was_read && i < count; i++)
+            g_known_files.piece_was_read(id, p + i, data + i * PIECE, size - i * PIECE < PIECE ? size - i * PIECE : PIECE);
         if (ok) {
             pthread_mutex_lock(&g_piece_lock);
             for (uint32_t i = count; i-- > 0; ) keep_piece(id, p + i, data + i * PIECE, size - i * PIECE < PIECE ? size - i * PIECE : PIECE);          // (the first one last: it is the one that is used now)

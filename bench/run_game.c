@@ -31,6 +31,7 @@
 #include "../src/platform/vita/screen.h"
 #include "../src/platform/vita/watch.h"
 #include "../src/ui/overlay.h"
+#include "../src/ui/player.h"
 #endif
 #include "objects.h"
 #include "../src/setup/setup.h"
@@ -95,6 +96,13 @@ static char *read_text(const char *path) {
     return s;
 }
 
+#ifndef REAL_GL                                   // without graphics nothing is joined and nothing kept (src/gfx/batch.c)
+#include "../src/gfx/batch.h"
+void batch_keep(bool on) { (void)on; }
+bool batch_is_kept(void) { return false; }
+const char *batch_why_not_kept(void) { return "no graphics"; }
+void batch_show_again(const float to[16]) { (void)to; }
+#endif
 int bench_width = 960, bench_height = 544;      // the screen the game thinks of (BENCH_SIZE)
 int bench_real_width, bench_real_height;         // and its picture (BENCH_PICTURE); 0: the same
 
@@ -178,6 +186,12 @@ int main(int argc, char **argv) {
                      .game_log = getenv("TSTO_GAME_LOG") != NULL };
     gameicons_prepare();
 #ifdef BENCH_MENU
+    char signs[300];
+    snprintf(signs, sizeof signs, "%s/app/menu-icons.bin", plat_data_dir());
+    gameicons_for_menu(signs, pr.ready);
+    player_icons(signs);
+#endif
+#ifdef BENCH_MENU
     const GameIcon money = gameicon_money();
     overlay_money(money.pixels, money.w, money.h);
 #endif
@@ -232,7 +246,7 @@ int main(int argc, char **argv) {
         watch_frame();
         if (!menu_settle()) { printf("the app would start again now\n"); break; }
         if (menu_leads() && game_stage() != GAME_IN_TOWN && !game_goes_on()) { plat_sleep_ms(16); f--; continue; }
-        if (getenv("BENCH_PAUSE") && game_stage() == GAME_IN_TOWN && !menu_leads() && f % 400 == 0) { LOGI("bench", "the START menu says %d", (int)menu_pause()); game_performance(); }
+        if (getenv("BENCH_PAUSE") && game_stage() == GAME_IN_TOWN && !menu_leads() && f % 400 == 0) { LOGI("bench", "the START menu says %d", (int)menu_pause()); game_settings("after the menu"); }
         if (!menu_leads())
 #endif
         {

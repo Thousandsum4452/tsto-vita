@@ -4,6 +4,7 @@
 // tiles that are in the picture. In most layers there is none at all, in the others a few hundred: half a millisecond a layer, nine times a frame.
 // A layer only changes when it is made anew, so where there are tiles is looked up once for each time, and the loop goes from one to the next.
 #include "tiles.h"
+#include "squares.h"
 #include "../core/log.h"
 #include "../platform/platform.h"
 #include <stdbool.h>
@@ -53,7 +54,12 @@ static void draw(Layer *l) {
     g_next = 0;
     if (!g_now || g_now->n) g_draw(l);
 }
-static void make(Layer *l, void *a, void *b, void *c) { g_round++; g_make(l, a, b, c); }
+static void make(Layer *l, void *a, void *b, void *c) {
+    if (!squares_begin(l)) return;
+    g_round++;
+    g_make(l, a, b, c);
+    squares_end(l);
+}
 
 #define DRAW 0x10e1c6cu
 #define MAKE 0x10e0eecu

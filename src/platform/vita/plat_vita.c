@@ -139,6 +139,10 @@ int plat_open(const char *path, bool write) {
     SceUID h = sceIoOpen(path, write ? SCE_O_WRONLY | SCE_O_CREAT | SCE_O_TRUNC : SCE_O_RDONLY, 0666);
     return h < 0 ? -1 : h;
 }
+int plat_open_more(const char *path) {
+    SceUID h = sceIoOpen(path, SCE_O_RDWR | SCE_O_CREAT, 0666);
+    return h < 0 ? -1 : h;
+}
 int plat_read(int h, void *buf, size_t n) { int k = sceIoRead(h, buf, (SceSize)n); return k < 0 ? -1 : k; }
 int plat_read_at(int h, void *buf, size_t n, int64_t offset) { int k = sceIoPread(h, buf, (SceSize)n, offset); return k < 0 ? -1 : k; }
 int plat_write(int h, const void *buf, size_t n) { int k = sceIoWrite(h, buf, (SceSize)n); return k < 0 ? -1 : k; }
@@ -183,6 +187,13 @@ uintptr_t plat_stack_end(uintptr_t sp) {
     if (sceKernelGetThreadInfo(sceKernelGetThreadId(), &info) < 0) return 0;
     uintptr_t lo = (uintptr_t)info.stack, hi = lo + info.stackSize;
     return sp >= lo && sp < hi ? hi : 0;
+}
+
+uintptr_t plat_stack_start(void) {
+    SceKernelThreadInfo info;
+    memset(&info, 0, sizeof info);
+    info.size = sizeof info;
+    return sceKernelGetThreadInfo(sceKernelGetThreadId(), &info) < 0 ? 0 : (uintptr_t)info.stack;
 }
 
 void plat_install_crash_handler(void) {

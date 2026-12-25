@@ -22,7 +22,39 @@ static bool frame(const char *want) {
 }
 #define SCREEN(at, ...) do { const TouchPoint p_[] = { __VA_ARGS__ }; touch_sample(at, p_, (int)(sizeof p_ / sizeof *p_)); } while (0)
 
+// The game, as it takes what it is told: it finds a finger by the place where it was, and forgets everything when there is none there (libscorpio 0x12d0f10)
+static struct { bool down, clicks; int x, y, from_x, from_y; } g_game[10];
+static int g_taps, g_drags;
+static void game_takes(int what, int id, int x, int y) {
+    int was_x, was_y, i = 0;
+    if (!touch_as_told(what, id, &x, &y, &was_x, &was_y)) return;
+    if (what == 0) { while (g_game[i].down) i++; g_game[i].down = g_game[i].clicks = true; g_game[i].x = g_game[i].from_x = x; g_game[i].y = g_game[i].from_y = y; return; }
+    if (what == 2) { was_x = x; was_y = y; }
+    while (i < 10 && !(g_game[i].down && g_game[i].x == was_x && g_game[i].y == was_y)) i++;
+    if (i == 10) { memset(g_game, 0, sizeof g_game); return; }
+    if (what == 1) { g_game[i].x = x; g_game[i].y = y; g_game[i].clicks = false; }
+    else { g_game[i].down = false; if (g_game[i].clicks) g_taps++; else g_drags++; }
+}
+static void rolls(int id, int from_x, int from_y, int dx, int dy, int steps) {
+    game_takes(0, id, from_x, from_y);
+    for (int i = 1; i <= steps; i++) game_takes(1, id, from_x + dx * i / steps, from_y + dy * i / steps);
+    game_takes(2, id, from_x + dx, from_y + dy);
+}
+
 int main(void) {
+    // A finger that rolls a little is a tap, one that goes far a drag, and none is lost (up to 0.4.2 every tap was that rolled by 2 pixels or more)
+    for (int d = -20; d <= 20; d++) { g_taps = g_drags = 0; rolls(0, 300, 200, d, -d / 2, 5); CHECK(g_taps == 1 && !g_drags); }
+    for (int d = 21; d < 300; d += 13) { g_taps = g_drags = 0; rolls(1, 300, 200, d, d / 3, 4); CHECK(!g_taps && g_drags == 1); }
+    g_taps = g_drags = 0;                                                    // out and back again: a drag; two at once: each its own
+    game_takes(0, 0, 50, 50); game_takes(1, 0, 90, 50); game_takes(1, 0, 52, 50); game_takes(2, 0, 51, 50);
+    CHECK(!g_taps && g_drags == 1);
+    game_takes(0, 0, 10, 10); game_takes(0, 1, 400, 300); game_takes(1, 0, 14, 12); game_takes(1, 1, 300, 300); game_takes(2, 0, 15, 12); game_takes(2, 1, 290, 300);
+    CHECK(g_taps == 1 && g_drags == 2);
+    game_takes(2, 3, 1, 1);                                                  // one that never came down
+    game_takes(1, 3, 100, 100);
+    rolls(2, 5, 5, 3, 3, 1);
+    CHECK(g_taps == 2);
+
     // a tap that came and went between two frames: down in this one, up in the next
     SCREEN(10, { 5, 100, 200 });
     touch_sample(11, NULL, 0);

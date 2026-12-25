@@ -51,4 +51,22 @@ history_find_entry:
     .ltorg
     .size history_find_entry, . - history_find_entry
 
+@ pace.c: the game's turn of the town (libscorpio 0x1001500) goes through all buildings at 0x1001a40. r4 the town, r8 the time that has passed (a float), s16 the same.
+@ pace_buildings() does that instead, or not; then it goes on at 0x1001ac4 with the time it answers, or leaves at 0x10020fc: the rest comes in the next frame.
+    .global town_buildings
+    .type town_buildings, %function
+town_buildings:
+    mov     r0, r4
+    mov     r1, r8
+    ldr     r12, =pace_buildings
+    blx     r12
+    mov     r8, r0
+    vmov    s16, r0
+    cmp     r1, #0
+    ldreq   r0, =g_town_goes_on
+    ldrne   r0, =g_town_stops
+    ldr     pc, [r0]
+    .ltorg
+    .size town_buildings, . - town_buildings
+
     .section .note.GNU-stack,"",%progbits

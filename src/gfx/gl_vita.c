@@ -90,13 +90,17 @@ void gl_keep_fast(void) {
 }
 static bool is_fast(const void *p) { return (const uint8_t *)p >= g_fast.from && (const uint8_t *)p < g_fast.to; }
 
-static void *lend(size_t n, size_t align) {
+static void *lend_fast(size_t n, size_t align) {
     void *p = NULL;
-    if (g_fast.space) {
-        pthread_mutex_lock(&g_fast_lock);
-        if ((p = sceClibMspaceMemalign(g_fast.space, align < 16 ? 16 : align, n))) g_fast.left -= sceClibMspaceMallocUsableSize(p);
-        pthread_mutex_unlock(&g_fast_lock);
-    }
+    if (!g_fast.space) return NULL;
+    pthread_mutex_lock(&g_fast_lock);
+    if ((p = sceClibMspaceMemalign(g_fast.space, align < 16 ? 16 : align, n))) g_fast.left -= sceClibMspaceMallocUsableSize(p);
+    pthread_mutex_unlock(&g_fast_lock);
+    return p;
+}
+static void *only_fast(size_t n) { return lend_fast(n, 16); }
+static void *lend(size_t n, size_t align) {
+    void *p = lend_fast(n, align);
     if (!p && align <= 4096) p = plat_more_memory(n);
     if (p) return p;
     static const struct { vglMemType type; unsigned reserve; } from[] = { { VGL_MEM_PHYCONT, 1 }, { VGL_MEM_RAM, 2 }, { VGL_MEM_VRAM, 12 } };
@@ -140,7 +144,7 @@ bool vgl_out_of_memory(void);                    // vitaGL asks this before it l
 bool vgl_out_of_memory(void) { return spare_empty(); }
 
 void gl_screen(int game_w, int game_h, int w, int h) {
-    spare_provide((Spare){ lend, give_back, lent_size, tell, left });
+    spare_provide((Spare){ lend, give_back, lent_size, tell, left, only_fast });
     g_game.w = game_w;
     g_game.h = game_h;
     g_real.w = w;

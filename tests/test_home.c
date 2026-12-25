@@ -64,6 +64,25 @@ static void package(const char *path, int parts, size_t cut) {
     fclose(o);
 }
 
+// The donut: 40 x 30, red, with two bytes a pixel, in a room of 44 x 32
+static void package_donut(const char *path) {
+    const char *name = "loading_donut.rgb";
+    const unsigned l = (unsigned)strlen(name), size = 8 + 44 * 32 * 2;
+    uint8_t *f = calloc(1, size), h[30] = "PK\3\4", c[46] = "PK\1\2", end[22] = "PK\5\6";
+    n16(f + 4, 44); n16(f + 6, 32);
+    for (int y = 0; y < 30; y++) for (int x = 0; x < 40; x++) n16(f + 8 + (y * 44 + x) * 2, 0xf00f);
+    const uint32_t sum = (uint32_t)crc32(0, f, size);
+    n32(h + 14, sum); n32(h + 18, size); n32(h + 22, size); n16(h + 26, l);
+    n32(c + 16, sum); n32(c + 20, size); n32(c + 24, size); n16(c + 28, l);
+    n16(end + 8, 1); n16(end + 10, 1); n32(end + 12, 46 + l); n32(end + 16, 30 + l + size);
+    mkdirs_for(path);
+    FILE *o = fopen(path, "wb");
+    fwrite(h, 1, 30, o); fwrite(name, 1, l, o); fwrite(f, 1, size, o);
+    fwrite(c, 1, 46, o); fwrite(name, 1, l, o); fwrite(end, 1, 22, o);
+    fclose(o);
+    free(f);
+}
+
 typedef struct { int w, h; bool clear; uint8_t colors[768], *rows; } Png;
 static bool png_read(const char *path, Png *p) {
     static uint8_t f[1 << 20];
@@ -118,10 +137,24 @@ int main(void) {
     CHECK(!livearea_make(dir) && stat(path, &st) != 0);                       // one is cut short
 
     package(from, 2, 0);
+    char large[300], bubble[300];
+    snprintf(large, sizeof large, "%s/app/files/core/core-large/1", plat_data_dir());
+    snprintf(bubble, sizeof bubble, "%s/bubble.png", plat_data_dir());
+    CHECK(!livearea_bubble(bubble) && stat(bubble, &st) != 0);                // no donut
+    package_donut(large);
     prepare();
     CHECK(settings_number("home-picture", 0) && settings_number("home-picture-made", 0));
     Png p;
     int c[3];
+    CHECK(png_read(bubble, &p) && p.w == 128 && p.h == 128 && !p.clear);       // the bubble: the donut in the middle, the sky around it
+    if (p.rows) {
+        around(&p, 64, 64, c); CHECK(near(c, 255, 0, 0));
+        around(&p, 20, 64, c); CHECK(near(c, 255, 0, 0));
+        around(&p, 108, 64, c); CHECK(near(c, 255, 0, 0));
+        around(&p, 64, 6, c); CHECK(c[2] > 200 && c[0] < 130);
+        around(&p, 64, 120, c); CHECK(c[2] > 200 && c[0] > 150);
+        free(p.rows);
+    }
     CHECK(png_read(path, &p) && p.w == 840 && p.h == 500 && !p.clear);
     if (p.rows) {
         const float scale = 564.0f / 500;

@@ -68,6 +68,7 @@ bool plat_disk_space(const char *path, uint64_t *total, uint64_t *avail) {
 int plat_home_page(const char *dir) { LOGI("bench", "the home screen's page would come from %s", dir); return 0; }
 int plat_app_stamp(void) { return 1; }
 int plat_open(const char *path, bool write) { return open(path, write ? O_WRONLY | O_CREAT | O_TRUNC : O_RDONLY, 0666); }
+int plat_open_more(const char *path) { return open(path, O_RDWR | O_CREAT, 0666); }
 int plat_read(int h, void *buf, size_t n) { return (int)read(h, buf, n); }
 int plat_read_at(int h, void *buf, size_t n, int64_t offset) { return (int)pread(h, buf, n, (off_t)offset); }
 int plat_write(int h, const void *buf, size_t n) { return (int)write(h, buf, n); }
@@ -112,6 +113,17 @@ uintptr_t plat_stack_end(uintptr_t sp) {
     pthread_attr_destroy(&a);
     uintptr_t hi = (uintptr_t)lo + n;
     return sp >= (uintptr_t)lo && sp < hi ? hi : 0;
+}
+
+uintptr_t plat_stack_start(void) {
+    pthread_attr_t a;
+    void *lo = NULL;
+    size_t n, guard = 0;
+    if (pthread_getattr_np(pthread_self(), &a) != 0) return 0;
+    pthread_attr_getstack(&a, &lo, &n);
+    pthread_attr_getguardsize(&a, &guard);
+    pthread_attr_destroy(&a);
+    return (uintptr_t)lo + guard;
 }
 
 void plat_install_crash_handler(void) {

@@ -3,7 +3,7 @@
 // The game's heap in a town is a million and a half blocks, nearly all under 100 bytes, and loading it asks for memory six
 // million times and gives it back five million times. The C library does that with one lock, 8 bytes of its own per block and a
 // good deal of looking around. Here blocks up to 256 bytes come from pages of 64 KB that hold only one size each: to take one is to take
-// the first of a list, to give it back is to put it there. Blocks taken one after the other lie next to each other, which the
+// the first of the page's list, to give it back is to put it there. Blocks taken one after the other lie next to each other, which the
 // Vita's small cache likes. Everything bigger goes to the C library, and so does the rest when there is no room for a page.
 //
 // Nobody ever waits here. When another thread is at the lists, a new block comes from the C library, and one that is given back is hung up
@@ -43,6 +43,7 @@ static void *lim_realloc(void *p, size_t n) { return n > malloc_usable_size(p) &
 #endif
 
 // ---- when the C library has nothing left ----------------------------------------------------------------------------------
+static void *all_rooms_take(size_t n);
 static bool g_full;                              // it happened: from now on big blocks are asked for there first, so that a little is left here
 enum { BIG = 32 * 1024 };
 static void *borrow(size_t n, size_t align) {
@@ -53,95 +54,179 @@ static void *borrow(size_t n, size_t align) {
         spare_tell(left, sizeof left);
         LOGW("heap", "the heap is full (%u KB wanted): the graphics lend some of their memory (%s)", (unsigned)(n >> 10), left);
     }
+    if (!p) p = align <= 16 ? all_rooms_take(n) : NULL;
     while (!p && spare_empty()) { p = memalign(align, n); if (!p) p = spare_take(n, align); }
     if (!p) p = plat_more_memory(n);
     static bool told;
     if (!p && !told) { told = true; spare_tell(left, sizeof left); LOGE("heap", "no memory left anywhere: %u KB wanted (%s)", (unsigned)(n >> 10), left); }
     return p;
 }
-// Every save of a big town makes it one text of 3 MB, twice, and doesn't look whether it got the memory. By then there may be enough, but
-// no longer in one piece. So room for two is kept from the start (town.c), and nothing smaller gets in there.
-enum { ROOMS = 2, FOR_ROOMS = (1 << 20) + 1 };
+// Every save of a big town makes it one text of 3 MB, three of them at a time, and the game doesn't look whether it got the memory. There may be enough by then, but
+// no longer in one piece. So room for three is kept from the start (town.c), in what the graphics lend, and only something as big as the town gets in there.
+// (0.3.2 to 0.4.4: whatever was over 1 MB did. While the town loads two pictures of 1.4 MB moved in and stayed, so no save ever had a room:
+// "2668 KB straight from the system" in every log, and std::bad_alloc in a save after ten minutes.)
+enum { ROOMS = 3 };
 static struct { uint8_t *at; uint32_t taken; } g_room[ROOMS];
-static size_t g_room_size;
+static size_t g_room_size;                       // the town's, and a sixth more
+// They lie side by side when there is room for that, and are one then for something larger: on the way to the friends' map the game wants 8 MB in one piece for the picture
+// of the loading screen, while the whole town is still there. Nothing is saved at that time.
+static uint8_t *g_rooms;                         // where all of them begin, if they do lie side by side
+static size_t g_as_one;                          // so many bytes are taken as one
 static void *room_take(size_t n) {
-    if (n < FOR_ROOMS || n > g_room_size) return NULL;
+    if (n > g_room_size || n < g_room_size / 4 * 3) return NULL;
     for (int i = 0; i < ROOMS; i++) if (g_room[i].at && !__atomic_exchange_n(&g_room[i].taken, 1, __ATOMIC_ACQUIRE)) return g_room[i].at;
     return NULL;
 }
-static bool is_room(const void *p) { return g_room_size && p && (p == g_room[0].at || p == g_room[1].at); }
+static void *all_rooms_take(size_t n) {
+    if (!g_rooms || !g_room_size || n <= g_room_size || n > ROOMS * g_room_size) return NULL;
+    int k = 0;
+    while (k < ROOMS && !__atomic_exchange_n(&g_room[k].taken, 1, __ATOMIC_ACQUIRE)) k++;
+    if (k == ROOMS) { __atomic_store_n(&g_as_one, ROOMS * g_room_size, __ATOMIC_RELEASE); return g_rooms; }
+    while (k--) __atomic_store_n(&g_room[k].taken, 0, __ATOMIC_RELEASE);     // (a save is being made)
+    return NULL;
+}
+static bool is_room(const void *p) { return g_room_size && p && (p == g_room[0].at || p == g_room[1].at || p == g_room[2].at); }
 static bool room_give(void *p) {
     if (!is_room(p)) return false;
-    for (int i = 0; i < ROOMS; i++) if (p == g_room[i].at) __atomic_store_n(&g_room[i].taken, 0, __ATOMIC_RELEASE);
+    const bool all = p == g_rooms && __atomic_exchange_n(&g_as_one, 0, __ATOMIC_ACQ_REL);
+    for (int i = 0; i < ROOMS; i++) if (all || p == g_room[i].at) __atomic_store_n(&g_room[i].taken, 0, __ATOMIC_RELEASE);
     return true;
 }
 
-static void *big(size_t n, size_t align) {       // align 0: malloc's
-    if (n >= FOR_ROOMS && align <= 16) { void *r = room_take(n); if (r) return r; }
+static void *no_room(size_t n, size_t align) {   // align 0: malloc's
     void *p = g_full && n >= BIG ? spare_take(n, align ? align : 16) : NULL;
     if (!p) p = align ? memalign(align, n) : malloc(n);
     return p ? p : borrow(n, align ? align : 16);
 }
+static void *big(size_t n, size_t align) {
+    void *r = g_room_size && align <= 16 ? room_take(n) : NULL;
+    return r ? r : no_room(n, align);
+}
 static void give_big(void *p) { if (room_give(p)) return; if (p && spare_size(p)) spare_give(p); else if (!p || !plat_give_memory(p)) free(p); }
 bool heap_is_full(void) { return g_full; }
 void *heap_take(size_t n) { return big(n, 0); }
+void *heap_take_to_keep(size_t n) { return no_room(n, 0); }
 void heap_give(void *p) { give_big(p); }
 void heap_keep_room(size_t n) {
     if (g_room_size) return;
-    for (int i = 0; i < ROOMS; i++) g_room[i].at = big(n, 0);
+    n = (n + 4095) & ~(size_t)4095;
+    g_rooms = spare_take(ROOMS * n, 16);
+    for (int i = 0; i < ROOMS; i++) { uint8_t *p = g_rooms ? g_rooms + (size_t)i * n : spare_take(n, 16); g_room[i].at = p ? p : big(n, 0); }
     __atomic_store_n(&g_room_size, n, __ATOMIC_RELEASE);
 }
 
-static size_t other_size(void *p) { const size_t s = is_room(p) ? g_room_size : spare_size(p); return s ? s : plat_memory_size(p); }     // 0: it is the C library's
+static size_t other_size(void *p) { const size_t s = is_room(p) ? p == g_rooms && g_as_one ? g_as_one : g_room_size : spare_size(p); return s ? s : plat_memory_size(p); }     // 0: it is the C library's
 
 typedef struct Free { struct Free *next; } Free;
+// A page has blocks of one size, and at its end how it stands. The pages of a size that still have room are in a list; one that gets room again comes
+// first, since it is the fullest. One that is empty can become a page of any size, and when all pages that were asked for together are empty,
+// the C library gets them back. (Up to 0.4.4 a page kept its size for good: 9 MB lay empty once the biggest town was open.)
+typedef struct Page { struct Page *next, *prev; Free *free; uint16_t used, fresh; } Page;                    // fresh: blocks from there on were never handed out
+enum { ROOM = PAGE - (int)sizeof(Page), EMPTY_KEPT = 2 * PAGES_AT_ONCE };
 
-static uint8_t g_size_of_page[1 << (32 - PAGE_BITS)];                        // by address: 0 not ours, else its blocks' size / 8
-static Free *g_free[SIZES + 1];
-static uint8_t *g_fresh[SIZES + 1], *g_fresh_end[SIZES + 1];                 // the part of the newest page not handed out yet
-static uint8_t *g_pages, *g_pages_end;
+static uint8_t g_size_of_page[1 << (32 - PAGE_BITS)];                        // by address: 0 not ours (or empty), else its blocks' size / 8
+static uint8_t g_which[1 << (32 - PAGE_BITS)];                               // 1 + which of those that were asked for together
+static Page *g_with_room[SIZES + 1], *g_empty;
+static unsigned g_pages, g_empties;
+static size_t g_in_use;
 static uint32_t g_taken;
 static Free *g_hung_up;                          // given back while the lists were taken
 
 static inline bool take(void) { return !__atomic_exchange_n(&g_taken, 1, __ATOMIC_ACQUIRE); }
 static inline void leave(void) { __atomic_store_n(&g_taken, 0, __ATOMIC_RELEASE); }
-static inline unsigned size_at(const void *p) { return g_size_of_page[(uintptr_t)p >> PAGE_BITS]; }
+static inline unsigned number_of(const void *p) { return (uintptr_t)p >> PAGE_BITS; }
+static inline unsigned size_at(const void *p) { return g_size_of_page[number_of(p)]; }
+static inline uint8_t *start_of(void *p) { return (uint8_t *)((uintptr_t)p & ~(uintptr_t)(PAGE - 1)); }
+static inline Page *page_of(void *p) { return (Page *)(void *)(start_of(p) + ROOM); }
+static inline unsigned blocks_in(unsigned k) { return ROOM / (k * STEP); }
 
-static void put_away(void) {                     // what is hung up goes to its list
-    for (Free *f = __atomic_exchange_n(&g_hung_up, NULL, __ATOMIC_ACQUIRE), *next; f; f = next) {
-        unsigned k = size_at(f);
-        next = f->next;
-        f->next = g_free[k];
-        g_free[k] = f;
-    }
+static inline void link_page(Page **list, Page *x) {
+    x->prev = NULL;
+    x->next = *list;
+    if (x->next) x->next->prev = x;
+    *list = x;
+}
+static inline void unlink_page(Page **list, Page *x) {
+    if (x->prev) x->prev->next = x->next; else *list = x->next;
+    if (x->next) x->next->prev = x->prev;
 }
 
+static bool more_pages(void) {
+    uint8_t *p = big(PAGES_AT_ONCE * PAGE, PAGE);
+    if (!p) return false;
+    for (int i = PAGES_AT_ONCE; i-- > 0; ) {
+        g_which[number_of(p + i * PAGE)] = (uint8_t)(i + 1);
+        link_page(&g_empty, page_of(p + i * PAGE));
+    }
+    g_pages += PAGES_AT_ONCE;
+    g_empties += PAGES_AT_ONCE;
+    return true;
+}
+static void page_is_empty(Page *x) {
+    g_size_of_page[number_of(x)] = 0;
+    link_page(&g_empty, x);
+    if (++g_empties < EMPTY_KEPT + PAGES_AT_ONCE) return;
+    uint8_t *first = start_of(x) - (g_which[number_of(x)] - 1) * PAGE;
+    for (int i = 0; i < PAGES_AT_ONCE; i++) if (size_at(first + i * PAGE)) return;
+    for (int i = 0; i < PAGES_AT_ONCE; i++) {
+        unlink_page(&g_empty, page_of(first + i * PAGE));
+        g_which[number_of(first + i * PAGE)] = 0;
+    }
+    g_pages -= PAGES_AT_ONCE;
+    g_empties -= PAGES_AT_ONCE;
+    give_big(first);
+}
 static bool new_page(unsigned k) {
 #ifdef NO_SMALL_HEAP                             // (the bench's checking allocator wants to see every block)
     return false;
 #endif
-    if (g_pages == g_pages_end) {
-        uint8_t *p = big(PAGES_AT_ONCE * PAGE, PAGE);
-        if (!p) return false;
-        g_pages = p;
-        g_pages_end = p + PAGES_AT_ONCE * PAGE;
-    }
-    g_fresh[k] = g_pages;
-    g_fresh_end[k] = g_pages + PAGE / (k * STEP) * (k * STEP);
-    __atomic_store_n(&g_size_of_page[(uintptr_t)g_pages >> PAGE_BITS], (uint8_t)k, __ATOMIC_RELEASE);
-    g_pages += PAGE;
+    if (!g_empty && !more_pages()) return false;
+    Page *x = g_empty;
+    unlink_page(&g_empty, x);
+    g_empties--;
+    x->free = NULL;
+    x->used = x->fresh = 0;
+    link_page(&g_with_room[k], x);
+    __atomic_store_n(&g_size_of_page[number_of(x)], (uint8_t)k, __ATOMIC_RELEASE);
     return true;
+}
+static void put_back(Free *f) {
+    const unsigned k = size_at(f);
+    Page *x = page_of(f);
+    if (x->used == blocks_in(k)) link_page(&g_with_room[k], x);
+    f->next = x->free;
+    x->free = f;
+    g_in_use -= k * STEP;
+    if (--x->used == 0 && (x->next || x->prev)) {                             // (the only one of its size with room stays)
+        unlink_page(&g_with_room[k], x);
+        page_is_empty(x);
+    }
+}
+static void put_away(void) {                     // what is hung up goes to its page
+    for (Free *f = __atomic_exchange_n(&g_hung_up, NULL, __ATOMIC_ACQUIRE), *next; f; f = next) {
+        next = f->next;
+        put_back(f);
+    }
 }
 
 static void *small(size_t n) {                   // NULL: ask the C library
     unsigned k = n ? (unsigned)(n + STEP - 1) / STEP : 1;
     if (!take()) return NULL;
     if (__atomic_load_n(&g_hung_up, __ATOMIC_RELAXED)) put_away();
-    void *p = g_free[k];
-    if (p) g_free[k] = ((Free *)p)->next;
-    else if (g_fresh[k] != g_fresh_end[k] || new_page(k)) { p = g_fresh[k]; g_fresh[k] += k * STEP; }
+    void *p = NULL;
+    if (g_with_room[k] || new_page(k)) {
+        Page *x = g_with_room[k];
+        p = x->free;
+        if (p) x->free = x->free->next;
+        else p = start_of(x) + k * STEP * x->fresh++;
+        g_in_use += k * STEP;
+        if (++x->used == blocks_in(k)) unlink_page(&g_with_room[k], x);
+    }
     leave();
     return p;
+}
+HeapPages heap_pages(void) {                     // (only for the log: nobody is made to wait for it)
+    return (HeapPages){ .pages_kb = g_pages * (PAGE >> 10), .empty_kb = g_empties * (PAGE >> 10), .in_use_kb = (unsigned)(g_in_use >> 10) };
 }
 
 static void *bx_malloc(size_t n) {
@@ -166,8 +251,7 @@ static void bx_free(void *p) {
     if (!k) { give_big(p); return; }
     Free *f = p;
     if (take()) {
-        f->next = g_free[k];
-        g_free[k] = f;
+        put_back(f);
         leave();
         return;
     }

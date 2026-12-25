@@ -5,10 +5,13 @@
 #include "../platform.h"
 #include "../../android/bionic.h"
 #include "../../android/readfile.h"
+#include "../../content/album.h"
 #include "../../content/packages.h"
 #include "../../core/log.h"
+#include "../../core/pause.h"
 #include "../../core/settings.h"
 #include "../../game/pace.h"
+#include "../../game/still.h"
 #include "../../game/pages.h"
 #include "../../game/pictures.h"
 #include "../../game/sounds.h"
@@ -17,6 +20,7 @@
 #include "../../gfx/gl_vita.h"
 #include "../../server/town.h"
 #include "../../ui/overlay.h"
+#include <malloc.h>
 #include <pthread.h>
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
@@ -30,6 +34,7 @@
 
 enum {
     LONG_MS = 1500,                              // a frame that takes longer is a long one
+    PAUSE_MS = 400,                              // in the town: from here on the log says where the game is
     QUIET_MS = 2000,                             // this long without a long frame: the work is done
     TELL_MS = 10000,                             // a long frame gets a line in the log this often
     CLOSE_MS = 30000,                            // closing may take this long; then the app is ended all the same
@@ -172,13 +177,21 @@ static void report(unsigned ms) {
          (unsigned)(gl_fast_left() >> 20), (unsigned)(gl_slow_used() >> 20), p.count, p.bytes >> 20, p.most >> 20, c.opens, c.open_ms, c.reads, c.read_ms, c.read_kb >> 10);
     const PaceCount t = pace_count();
     const BatchCount d = batch_count();
+    const StillCount again = still_count();
     const PicturesRead r = pictures_count();
     const unsigned frames = d.frames ? d.frames : 1;
-    LOGI("town", "its turn: in every %u. frame now, %u times, %.1f ms each, drawing %.1f ms, each picture for %u of the screen's; a frame: %u drawings, %u of them outside, %u calls for the graphics, %u corners (no room for %u; not whole %u; copies %u KB); pictures: the thread read %u in %u ms, the game %u; not there yet when they were to be drawn: %u in %u frames",
-         t.every, t.turns, t.turns ? (double)t.ms / t.turns : 0.0, (double)t.draws, t.screens, d.drawings / frames, d.left_out / frames, (d.calls + d.drawings - d.joined - d.left_out) / frames, d.corners / frames, d.too_many, d.broken, d.copied_kb, r.read, r.ms, r.at_once, r.missing, r.frames);
+    LOGI("town", "its turn: in every %u. frame now, %u times, %.1f ms each, drawing %.1f ms, and %.1f ms when it is shown again as it was (%u times; not %u times as the map had moved too far, %u as something had changed, %u as it was not kept%s%s), each picture for %u of the screen's; a frame: %u drawings, %u of them outside, %u calls for the graphics, %u corners (no room for %u; not whole %u; copies %u KB); pictures: the thread read %u in %u ms, the game %u; not there yet when they were to be drawn: %u in %u frames",
+         t.every, t.turns, t.turns ? (double)t.ms / t.turns : 0.0, (double)t.draws, (double)t.again, again.used, again.moved, again.changed, again.not_kept, again.not_kept ? ": " : "", again.not_kept ? again.why : "", t.screens, d.drawings / frames, d.left_out / frames, (d.calls + d.drawings - d.joined - d.left_out) / frames, d.corners / frames, d.too_many, d.broken, d.copied_kb, r.read, r.ms, r.at_once, r.missing, r.frames);
     char tight[160];
     pages_tell(tight, sizeof tight);
     if (*tight) LOGI("pages", "wanted: %s", tight);
+    const AlbumCount a = album_count();
+    LOGI("album", "%d pictures in %d pages, %d of them in memory (room for %d); read %u pages in %u ms, and unpacked %u pictures", a.pictures, a.pages, a.in_memory, a.room, a.fetched, a.ms, a.read);
+    const HeapPages h = heap_pages();
+    const uint64_t asked = plat_us();
+    const struct mallinfo m = mallinfo();
+    LOGI("heap", "%u KB in use, %u KB free in it; the small blocks: %u KB in use in %u KB of pages, %u KB of them empty (counted in %u us)", (unsigned)m.uordblks >> 10, (unsigned)m.fordblks >> 10,
+         h.in_use_kb, h.pages_kb, h.empty_kb, (unsigned)(plat_us() - asked));
     const SoundCount n = sounds_count();
     LOGI("sound", "%u sounds there (%u KB) for %u players; read by the thread: %u in %u ms, at once: %u; opened from memory: %u, waited: %u times, too many: %u times", n.there, n.kb, n.players, n.read, n.ms, n.at_once, n.shared, n.waited, n.too_many);
     const SoundMemory s = sound_memory();
@@ -233,11 +246,12 @@ static void *watch_thread(void *u) {
         int done, total;
         bool reading = packages_loading(&done, &total);
         if (town_not_saved()) snprintf(text, sizeof text, "Your town can't be saved: is the memory card full?");
-        else if (work_since) snprintf(text, sizeof text, "Working... %u s, please wait", (unsigned)((now - work_since) / 1000));
+        else if (work_since) snprintf(text, sizeof text, "One moment... %u s", (unsigned)((now - work_since) / 1000));
         else if (reading) snprintf(text, sizeof text, "Reading the game's content: %d of %d", done, total);
         set_note(menu ? "" : text);
         if (long_frame && !menu) write_over(text);
         if ((text[0] || menu) && now - awake > 5000) { awake = now; sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT); }
+        if (busy > PAUSE_MS && !menu) pause_tell((unsigned)busy);
         if (busy > 5000 && now - told > TELL_MS) { told = now; tell(busy); }
 
         // Between frames the main loop looks at START + SELECT itself (and saves the town); inside one it can't

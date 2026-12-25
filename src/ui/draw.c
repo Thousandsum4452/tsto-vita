@@ -60,7 +60,7 @@ bool draw_load(const char *path) {
 }
 bool draw_look(const char *path) {
     forget(&g_look);
-    return path && load(&g_look, path) && draw_sprite("back").pixels;
+    return path && load(&g_look, path) && draw_sprite("tile").pixels;
 }
 void draw_unload(void) {
     forget(&g_main);

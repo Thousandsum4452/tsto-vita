@@ -5,6 +5,7 @@
 // Starting: see game_start().
 #include "game.h"
 #include "ahead.h"
+#include "around.h"
 #include "buildings.h"
 #include "checks.h"
 #include "donuts.h"
@@ -19,8 +20,10 @@
 #include "idle.h"
 #include "shapes.h"
 #include "signs.h"
+#include "size.h"
 #include "unseen.h"
 #include "pace.h"
+#include "laying.h"
 #include "pad.h"
 #include "packed.h"
 #include "pages.h"
@@ -33,7 +36,9 @@
 #include "signatures.h"
 #include "speed.h"
 #include "spots.h"
+#include "squares.h"
 #include "steps.h"
+#include "still.h"
 #include "texts.h"
 #include "tiles.h"
 #include "crowd.h"
@@ -41,8 +46,13 @@
 #include "unpack.h"
 #include "values.h"
 #include "view.h"
+#include "visits.h"
 #include "../android/bionic.h"
+#include "touch.h"
+#include "../android/readfile.h"
+#include "../content/album.h"
 #include "../core/log.h"
+#include "../core/pause.h"
 #include "../core/settings.h"
 #include "../jni/java_side.h"
 #include "../loader/so_loader.h"
@@ -101,6 +111,8 @@ bool game_load(const GameSetup *s) {
     history_apply(mods[2]);
     order_apply(mods[2]);
     buildings_apply(mods[2]);
+    visits_apply(mods[2]);
+    squares_apply(mods[2]);
     view_apply(mods[2], s->width, s->height);
     faraway_apply(mods[2]);
     shapes_apply(mods[2]);
@@ -111,8 +123,10 @@ bool game_load(const GameSetup *s) {
     idle_apply(mods[2]);
     packed_apply(mods[2]);
     pictures_apply(mods[2]);
+    around_apply();
     sounds_apply(mods[2]);
     pace_apply(mods[2]);
+    still_apply(mods[2]);
     saves_apply(mods[2]);
     spots_apply(mods[2]);
     signs_apply(mods[2]);
@@ -120,8 +134,10 @@ bool game_load(const GameSetup *s) {
     tiles_apply(mods[2]);
     crowd_apply(mods[2]);
     edges_apply(mods[2]);
-    game_performance();
+    size_apply(mods[2]);
+    game_settings(NULL);
     hud_apply(mods[2], s->width, s->height);
+    laying_apply(mods[2]);
     pad_apply(mods[2], s->width, s->height);
     donuts_apply(mods[2]);
     events_apply(mods[2]);
@@ -232,28 +248,25 @@ bool game_start(void) {
 
 int game_width(void) { return g_setup.width; }
 int game_height(void) { return g_setup.height; }
-// Another size for the game's screen, before there is a town: what it makes from then on is laid out for that
-void game_performance(void) {
-    const bool on = settings_number("performance", 1) != 0;
-    pace_fast(on);
-    faraway_reach(on);
+void game_settings(const char *when) {
+    const bool fast = settings_number("performance", 1) != 0, was_fast = pace_is_fast();
+    const int size = size_chosen(), was_size = size_now();
+    pace_fast(fast);
+    size_want(size);
+    if (!when) return;
+    char wrong[120] = "";
+    if (was_fast != fast) snprintf(wrong, sizeof wrong, "; performance mode was %s", was_fast ? "on" : "off");
+    if (was_size >= 0 && was_size != size) snprintf(wrong + strlen(wrong), sizeof wrong - strlen(wrong), "; the buttons had %d %%", (int)(size_factor(was_size) * 100 + 0.5f));
+    LOGI("settings", "%s: performance mode %s, the game's buttons %d %%%s%s", when, pace_is_fast() ? "on" : "off", (int)(size_factor(size) * 100 + 0.5f), wrong, *wrong ? ": set right" : "");
 }
-void game_resize(int width, int height) {
-    if (width == g_setup.width && height == g_setup.height) return;
-    g_setup.width = width;
-    g_setup.height = height;
-    LOGI("game", "a screen of %dx%d from now on", width, height);
-    call(BRIDGE, "OGLESResize", "(II)V", width, height);
-    hud_size(width, height);
-    pad_size(width, height);
-}
-
 static volatile GameStage g_stage;
 GameStage game_stage(void) { return g_stage; }
 static void stage_from_log(const char *line) {   // "... SetNextState <GameState_InGame> from <GameState>"
     const char *p = strstr(line, "SetNextState <");
     if (!p) return;
     p += 14;
+    if (!strncmp(p, "LoadingState>", 13)) { album_rest(true); rf_give_way(); }                              // (home from the friends' map the whole town is loaded once more)
+    else if (!strncmp(p, "GameState_InGame>", 17)) album_rest(false);
     if (!strncmp(p, "FrontEndState_TapToContinue>", 28)) g_stage = GAME_TITLE;
     else if (!strncmp(p, "LoadGameTaskList>", 17)) g_stage = GAME_LOADS;
     else if (!strncmp(p, "GameState_InGame>", 17)) g_stage = GAME_IN_TOWN;
@@ -277,6 +290,8 @@ void game_frame(void) {
     checks_new_frame();
     order_new_frame();
     buildings_new_frame();
+    visits_new_frame();
+    squares_new_frame();
     speed_new_frame();
     unseen_frame();
     view_new_frame();
@@ -284,17 +299,15 @@ void game_frame(void) {
     jni_push_frame();
     int video = java_take_video_answer();         // a video the game asked for has ended (java_side.c)
     if (video >= 0) jni_call_static(SCORPIO, "videoCompleteCallback", "(Z)V", NULL, video);
+    size_frame();
+    pause_mark();
     jni_call_static(BRIDGE, "OGLESRender", "()V", NULL);
     jni_pop_frame();
     pace_worked((uint32_t)(plat_us() - begun));
 }
 
 // Touch, as SimpsonsActivity.onTouch sends it: pointerPressed(x, y, id), pointerReleased(x, y, id) and
-// pointerMoved(x, y, previous x, previous y, id). Android leaves out moves of 20 pixels or less until a
-// finger has been down a moment, so a tap with a slightly moving finger stays a tap. Here they are left out until the finger
-// has gone further than that once, however long it takes: a slow tap was taken for a small drag.
-#define MAX_POINTERS 10
-static struct { bool down, moves; int x, y; } g_ptr[MAX_POINTERS];
+// pointerMoved(x, y, previous x, previous y, id). Which moves are told, and where a finger goes up: touch_as_told() in touch.c.
 
 // The title screen offers a login with an EA account (the box at the bottom left). Those servers are gone, and the form
 // behind it leads nowhere. So until the game has asked for the town, a tap on that box counts as a tap in the middle of
@@ -302,29 +315,13 @@ static struct { bool down, moves; int x, y; } g_ptr[MAX_POINTERS];
 static bool on_login_box(int x, int y) { return !town_in_play() && x < 215 && y > g_setup.height - 64; }
 
 void game_touch(int action, int id, int x, int y) {
-    if (id < 0 || id >= MAX_POINTERS) return;
+    int was_x, was_y;
     saves_busy();
     if (on_login_box(x, y)) { x = g_setup.width / 2; y = g_setup.height / 2; }
+    if (!touch_as_told(action, id, &x, &y, &was_x, &was_y)) return;
     jni_push_frame();
-    if (action == 0) {
-        g_ptr[id].down = true;
-        g_ptr[id].x = x;
-        g_ptr[id].y = y;
-        g_ptr[id].moves = false;
-        jni_call_static(BRIDGE, "pointerPressed", "(III)V", NULL, x, y, id);
-    } else if (action == 2) {
-        g_ptr[id].down = false;
-        jni_call_static(BRIDGE, "pointerReleased", "(III)V", NULL, x, y, id);
-    } else if (g_ptr[id].down) {
-        int dx = x - g_ptr[id].x, dy = y - g_ptr[id].y;
-        bool far = dx > 20 || dx < -20 || dy > 20 || dy < -20;
-        if (far) g_ptr[id].moves = true;
-        if (g_ptr[id].moves) {
-            jni_call_static(BRIDGE, "pointerMoved", "(IIIII)V", NULL, x, y, g_ptr[id].x, g_ptr[id].y, id);
-            g_ptr[id].x = x;
-            g_ptr[id].y = y;
-        }
-    }
+    if (action == 1) jni_call_static(BRIDGE, "pointerMoved", "(IIIII)V", NULL, x, y, was_x, was_y, id);
+    else jni_call_static(BRIDGE, action ? "pointerReleased" : "pointerPressed", "(III)V", NULL, x, y, id);
     jni_pop_frame();
 }
 
@@ -343,16 +340,22 @@ void game_memory_is_low(void) {
     jni_pop_frame();
 }
 
+// The game throws away then what it doesn't show at that moment, and reads it again when it is wanted. (Up to 0.4.4 it was told at 12 MB, every 20 seconds: the biggest
+// town stays at 9 to 12 MB for good, so pictures went and came all the time.) So: only when it is really little, and again only if it got less since, or after a while.
 void game_watch_memory(void) {
-    enum { LITTLE = 12 << 20, LOOK_MS = 2000, AGAIN_MS = 20000 };
-    static uint64_t next;
+    enum { LITTLE = 9 << 20, LESS = 2 << 20, LOOK_MS = 2000, AGAIN_MS = 20000, ANYWAY_MS = 180000 };
+    static uint64_t next, told;
+    static size_t then;                          // so much was left when it was told
     const uint64_t now = plat_ms();
     if (now < next) return;
     next = now + LOOK_MS;
     const size_t left = spare_left();
     if (left > LITTLE || game_stage() != GAME_IN_TOWN) return;
+    if (told && now < told + ANYWAY_MS && left + LESS > then) return;
     spare_runs_short();
     game_memory_is_low();
+    told = now;
+    then = left;
     next = now + AGAIN_MS;
     LOGI("game", "memory is low (%u KB left for the graphics): the game was told", (unsigned)(left >> 10));
 }

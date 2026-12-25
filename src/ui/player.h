@@ -7,13 +7,17 @@ enum { UI_W = 960, UI_H = 544 };                 // the picture it is drawn in: 
 
 enum { UI_ROWS = 40, UI_KEYS = 3 };
 // The signs of the rows, in the order they are drawn in (tools/ui/make_looks.py). 0: none
-enum { UI_NO_ICON, UI_GO_ON, UI_EVENT, UI_DONUT, UI_CONTROLS, UI_PICTURE, UI_SIZE, UI_TIPS, UI_FPS, UI_LOOK, UI_TOWN, UI_CLOSE, UI_TOUCH, UI_ICONS };
+enum { UI_NO_ICON, UI_GO_ON, UI_EVENT, UI_DONUT, UI_CONTROLS, UI_PICTURE, UI_SIZE, UI_TIPS, UI_FPS, UI_LOOK, UI_TOWN, UI_CLOSE, UI_TOUCH, UI_CHEATS, UI_VIDEO, UI_ICONS };
+// Some rows have a sign of their own only in the user's copy of the game (game/gameicons.c)
+enum { UI_SPEED = UI_ICONS, UI_STICKS, UI_MAP, UI_POINT, UI_PICK, UI_TAP, UI_BACK, UI_BUILD, UI_MOVE, UI_TASKS, UI_ZOOM_OUT, UI_ZOOM_IN, UI_TURN, UI_STORE, UI_USUAL, UI_GAME_ICONS };
 typedef struct {
     const char *title, *corner;                  // the line at the top; corner: at its right end, or NULL
     // A list ...
-    struct { char text[40], value[40]; int icon, slider; } row[UI_ROWS];     // slider: 0, or 1 and the step it is at
+    struct { char text[40], value[40]; int icon, game_icon, slider; } row[UI_ROWS];           // game_icon: instead of `icon`, when there are pictures of the game (0: the same);
+                                                 // slider: 0, or 1 and the step it is at
     int n, at;                                   // rows, and the one that is picked
-    int icon;                                    // what the page is about, when its rows have no signs
+    int icon;                                    // what the page is about: one of the signs of the main page
+    bool main;                                   // it is the main page
     const char *key[UI_KEYS];                    // below it: what else the buttons do; can be touched as well (NULL: none)
     const char *hint;                            // or a line of text there; with something that takes time: a line above them
     // ... or, with n == 0, something that takes time
@@ -22,11 +26,16 @@ typedef struct {
     unsigned moment;                             // moves the little bars, so that it can be seen to be alive
 } UiView;
 
-// How the menus look. 0 is the player in ui.bin; the others have a file of their own in the same folder, which is read when it is chosen and is only
-// in memory while a menu is open.
+// How the menus look. 0 is the player in ui.bin, with its signs in a file of their own; the others have all in one, in the same folder. That is read when the look
+// is chosen and is only in memory while a menu is open.
 enum { UI_LOOKS = 4 };
 void player_files(const char *folder);
-bool player_look(int look);                      // false: it can't be read, and it is 0 now
+// The signs of look 0 can be pictures out of the user's own game: this file has them, made on his console. Without it, or where one is missing, the drawn ones are shown
+enum { UI_TILE_W = 56, UI_TILE_H = 46 };
+typedef struct { char magic[8]; uint32_t made_of, n; uint8_t there[64]; } UiTiles;                    // then n pictures, UI_TILE_W by UI_TILE_H, premultiplied; the first one is sign 1
+#define UI_TILES_MAGIC "TSTOic01"
+void player_icons(const char *file);
+bool player_look(int look);                      // false: it can't be read, and it is 0 now. -1: nothing in memory any more
 const char *player_look_name(int look);
 bool player_sideways(const UiView *v);           // left and right go from row to row
 bool player_moves(void);                         // the last picture was one on the way to the next: draw again

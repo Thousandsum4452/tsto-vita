@@ -9,7 +9,7 @@ command -v $CC > /dev/null && command -v qemu-arm > /dev/null || { echo "first: 
 
 CFLAGS="-${OPTIMIZE:-O1} -mfpu=neon -g -Wall -Wextra -Wno-format-truncation -D_FILE_OFFSET_BITS=64 -D_GNU_SOURCE -I$BENCH_ZLIB/include"
 LIBS="$BENCH_ZLIB/lib/libz.a -lpthread -lm"
-CORE="src/core/log.c src/core/work.c src/core/settings.c src/core/tidy.c src/core/crash.c src/core/fmt.c src/loader/so_loader.c src/loader/symbols.c src/loader/trampoline.S src/platform/bench/plat_bench.c"
+CORE="src/core/log.c src/core/work.c src/core/pause.c src/core/settings.c src/core/tidy.c src/core/crash.c src/core/fmt.c src/loader/so_loader.c src/loader/symbols.c src/loader/trampoline.S src/platform/bench/plat_bench.c"
 ANDROID="$(ls src/android/*.c) src/android/setjmp.S"
 CONTENT="$(ls src/content/*.c) src/server/content.c src/setup/zip.c"
 DEFLATE="libs/libdeflate/lib/deflate_decompress.c libs/libdeflate/lib/utils.c"

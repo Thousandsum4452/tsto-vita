@@ -56,7 +56,7 @@
 #include <sys/stat.h>
 #include <vitaGL.h>
 
-#define APP_VERSION "0.4.1 (alpha)"
+#define APP_VERSION "0.4.5 (alpha)"
 
 int _newlib_heap_size_user = HEAP_MB << 20;     // (how the memory is shared out: memory.h)
 // The game starts and draws on this thread (30 KB of stack are enough for it on the bench), and the Vita's shader compiler
@@ -171,7 +171,7 @@ static void close_normally(void) {
 
 // Makes sure the content is unpacked and whole (packages.h). It ends the app when the user stops it; when
 // something is missing it says so, and the user may start the game anyway.
-static void prepare_content(void) {
+static int prepare_content(void) {               // how many packages there are
     screen_clear("TSTO Vita - the game's content");
     screen_line("Checking that the game's content is complete. After this first time that takes a few seconds.");
     screen_line(" ");
@@ -181,7 +181,7 @@ static void prepare_content(void) {
     PackagesResult r;
     packages_prepare(content_progress, &bar, &r);
     if (r.stopped) { LOGI("vita", "stopped by the user while preparing the content"); close_normally(); }
-    if (r.total && r.ready == r.total) return;
+    if (r.total && r.ready == r.total) return r.ready;
 
     screen_clear("TSTO Vita - the game's content is not complete");
     if (!r.total) {
@@ -204,6 +204,7 @@ static void prepare_content(void) {
     screen_line(" ");
     screen_line("Like this the game will most likely stop with an error.");
     screen_wait_button("Press X to start it anyway, or close this app with the PS button.");
+    return r.ready;
 }
 
 // ---- touch: the Vita's front panel (1920x1088) -> the game's screen (touch.c) -------------------------------------------
@@ -301,7 +302,7 @@ static MenuAnswer open_menu(void) {
     MenuAnswer a = menu_pause();
     sound_waits(false);
     watch_pause(false);
-    game_performance();
+    game_settings("after the menu");
     saves_soon();
     return a;
 }
@@ -310,6 +311,8 @@ static MenuAnswer run(void) {
     uint64_t combo = 0;
     while (!combo_closes(&combo)) {
         if (!menu_settle()) return MENU_RESTART;
+        static bool in_town;
+        if (!in_town && game_stage() == GAME_IN_TOWN) { in_town = true; game_settings("a town is open"); }
         if (menu_leads() && game_stage() != GAME_IN_TOWN && !game_goes_on()) {        // the game waits for the user's choice
             watch_frame();
             plat_sleep_ms(16);
@@ -411,14 +414,18 @@ int main(void) {
     SetupResult r = setup_run(setup_progress, NULL, msg, sizeof msg);
     if (r == SETUP_NO_APK) stop_with("Game files needed", msg, "Use the APK of your own copy of the game. Nothing of the game comes with this app.");
     if (r != SETUP_OK) stop_with("Setup failed", msg, NULL);
-    prepare_content();
+    const int packages = prepare_content();
+    char signs[300];
+    snprintf(signs, sizeof signs, "%s/app/menu-icons.bin", plat_data_dir());
+    gameicons_for_menu(signs, packages);
+    player_icons(signs);
     livearea_prepare();
     if (pad_cross_wanted()) {
         gameicons_prepare();
         const GameIcon money = gameicon_money();
         overlay_money(money.pixels, money.w, money.h);
     }
-    const ScreenSize game = pause_game_size(), picture = pause_picture_size();
+    const ScreenSize game = { UI_W, UI_H }, picture = pause_picture_size();
 
     // Load the game's libraries before vitaGL takes its share of the memory
     screen_clear("TSTO Vita - starting the game");

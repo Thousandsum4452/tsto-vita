@@ -6,3 +6,6 @@
 typedef struct { uint32_t *pixels; int w, h; } GameIcon;                     // premultiplied, A8B8G8R8 as in ui/draw.h; pixels NULL: there is none
 void gameicons_prepare(void);                    // before the game starts: reads its sheet of icons, and keeps the few that are used
 GameIcon gameicon_money(void);
+// The menu's signs (ui/player.h, UiTiles): writes them into this file, once; anew when it isn't there, or when more of the game's content has come since. packages: how many
+// there are. Takes a second or two then
+void gameicons_for_menu(const char *file, int packages);

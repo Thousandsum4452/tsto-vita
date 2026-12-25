@@ -3,6 +3,9 @@
 //
 // The page takes PNG files with a palette only, so the picture is brought down to 256 colours here: the box with the most different colours is cut in two
 // until there are 256 (median cut), and what a pixel's colour is off is handed to its neighbours (Floyd-Steinberg), or the sky would show bands.
+//
+// The same is done for the app's bubble, with the donut the game shows while it loads (package "core-large"; two bytes a pixel there). An app without rights
+// over the system can't change its bubble, so that picture is only laid ready in the data folder.
 #include "livearea.h"
 #include "zip.h"
 #include "../core/log.h"
@@ -15,13 +18,13 @@
 #include <sys/stat.h>
 #include <zlib.h>
 
-#define MADE 2                                   // counts up when the page is to look different: it is made again then
-enum { W = 840, H = 500, GATE_W = 280, GATE_H = 158, COLORS = 256 };
+#define MADE 3                                   // counts up when the page is to look different: it is made again then
+enum { W = 840, H = 500, GATE_W = 280, GATE_H = 158, BUBBLE = 128, DONUT = 104, COLORS = 256 };
 // The room for the letters: in the box in the middle of the page, above its start button. Measured on a Vita: the inner side of the box is at x 285 to 555 and
 // y 143 to 295, the button at x 356 to 485 and y 256 to 286. (Three pictures of the system hang over the upper edge of the page, x 275 to 569, down to y 65.)
 enum { ROOM_X = 290, ROOM_Y = 147, ROOM_W = 260, ROOM_H = 105 };
 
-typedef struct { uint8_t *file; const uint8_t *pixels; int pitch, left, top, w, h; } Splash;          // where its first pixel to be seen is and where the last (w, h): without the empty room
+typedef struct { uint8_t *file, *pixels; int pitch, left, top, w, h; } Splash;          // where its first pixel to be seen is and where the last (w, h): without the empty room
 
 static bool splash_read(Splash *s, Zip *z, const char *name) {
     size_t size = 0;
@@ -30,7 +33,19 @@ static bool splash_read(Splash *s, Zip *z, const char *name) {
     if (!e || !(s->file = zip_read(z, e, &size)) || size < 8) return false;
     s->pitch = s->file[4] | s->file[5] << 8;
     const int rows = s->file[6] | s->file[7] << 8;
-    if (!s->pitch || !rows || size < 8 + (size_t)s->pitch * (size_t)rows * 4) return false;
+    const size_t all = (size_t)s->pitch * (size_t)rows;
+    if (!all || (size != 8 + all * 2 && size < 8 + all * 4)) return false;
+    if (size == 8 + all * 2) {                                               // four bits for each of red, green, blue and alpha
+        uint8_t *wide = malloc(8 + all * 4);
+        if (!wide) return false;
+        for (size_t i = 0; i < all; i++) {
+            const uint8_t *p = s->file + 8 + i * 2;
+            const uint8_t four[4] = { p[1] >> 4, p[1] & 15, p[0] >> 4, p[0] & 15 };
+            for (int k = 0; k < 4; k++) wide[8 + i * 4 + (size_t)k] = (uint8_t)(four[k] * 17);
+        }
+        free(s->file);
+        s->file = wide;
+    }
     s->pixels = s->file + 8;
     for (int y = 0; y < rows; y++) for (int x = 0; x < s->pitch; x++) if (s->pixels[(y * s->pitch + x) * 4 + 3]) {
         if (!s->h) { s->top = y; s->left = x; }
@@ -41,9 +56,9 @@ static bool splash_read(Splash *s, Zip *z, const char *name) {
     return s->w && s->h;
 }
 
-// The part of s from (from_x, from_y) on, `scale` of its pixels to one of ours, over the picture at (x, y): the average of all that falls into a pixel
-static void put(uint8_t *to, const Splash *s, float from_x, float from_y, float scale, int x, int y, int w, int h) {
-    for (int j = 0; j < h && y + j < H; j++) for (int i = 0; i < w && x + i < W; i++) {
+// The part of s from (from_x, from_y) on, `scale` of its pixels to one of ours, over the picture (wide x high) at (x, y): the average of all that falls into a pixel
+static void put(uint8_t *to, int wide, int high, const Splash *s, float from_x, float from_y, float scale, int x, int y, int w, int h) {
+    for (int j = 0; j < h && y + j < high; j++) for (int i = 0; i < w && x + i < wide; i++) {
         const float x0 = from_x + (float)i * scale, x1 = x0 + scale, y0 = from_y + (float)j * scale, y1 = y0 + scale;
         float sum[4] = { 0 }, all = 0;
         for (int v = (int)y0; v < y1 && v < s->h; v++) for (int u = (int)x0; u < x1 && u < s->w; u++) {
@@ -54,7 +69,7 @@ static void put(uint8_t *to, const Splash *s, float from_x, float from_y, float 
             all += share;
         }
         if (all <= 0) continue;
-        uint8_t *q = to + ((y + j) * W + x + i) * 3;
+        uint8_t *q = to + ((y + j) * wide + x + i) * 3;
         for (int k = 0; k < 3; k++) q[k] = (uint8_t)((sum[k] + (float)q[k] * (all - sum[3])) / all + 0.5f);
     }
 }
@@ -110,13 +125,13 @@ static int find_colors(uint8_t colors[COLORS][3], const Shade *shades) {
 }
 
 // rgb becomes numbers of colours, one byte each, at the start of the same memory
-static bool to_palette(uint8_t *rgb, uint8_t colors[COLORS][3]) {
+static bool to_palette(uint8_t *rgb, int w, int h, uint8_t colors[COLORS][3]) {
     Shade *shades = calloc(32768, sizeof *shades);
     int16_t *nearest = malloc(32768 * sizeof *nearest);                      // looked for when a colour first comes by
     int (*off)[W + 2][3] = calloc(2, sizeof *off);                           // this row's and the next one's, in sixteenths
     const bool ok = shades && nearest && off;
     if (ok) {
-        for (int i = 0; i < W * H; i++) {
+        for (int i = 0; i < w * h; i++) {
             const uint8_t *p = rgb + i * 3;
             Shade *s = &shades[SHADE(p[0] >> 3, p[1] >> 3, p[2] >> 3)];
             s->n++;
@@ -124,12 +139,12 @@ static bool to_palette(uint8_t *rgb, uint8_t colors[COLORS][3]) {
         }
         const int n = find_colors(colors, shades);
         for (int i = 0; i < 32768; i++) nearest[i] = -1;
-        for (int y = 0; y < H; y++) {
+        for (int y = 0; y < h; y++) {
             int (*now)[3] = off[y & 1], (*next)[3] = off[~y & 1];
             memset(next, 0, sizeof *off);
-            for (int x = 0; x < W; x++) {
+            for (int x = 0; x < w; x++) {
                 int c[3];
-                for (int k = 0; k < 3; k++) { c[k] = rgb[(y * W + x) * 3 + k] + now[x + 1][k] / 16; c[k] = c[k] < 0 ? 0 : c[k] > 255 ? 255 : c[k]; }
+                for (int k = 0; k < 3; k++) { c[k] = rgb[(y * w + x) * 3 + k] + now[x + 1][k] / 16; c[k] = c[k] < 0 ? 0 : c[k] > 255 ? 255 : c[k]; }
                 const int which = SHADE(c[0] >> 3, c[1] >> 3, c[2] >> 3);
                 if (nearest[which] < 0) {
                     int best = 1 << 30;
@@ -146,7 +161,7 @@ static bool to_palette(uint8_t *rgb, uint8_t colors[COLORS][3]) {
                     next[x + 1][k] += e * 5;
                     next[x + 2][k] += e;
                 }
-                rgb[y * W + x] = (uint8_t)nearest[which];
+                rgb[y * w + x] = (uint8_t)nearest[which];
             }
         }
     }
@@ -203,6 +218,31 @@ static bool write_text(const char *path, const char *text) {
     return !fclose(f) && ok;
 }
 
+bool livearea_bubble(const char *file) {
+    static uint8_t colors[COLORS][3];
+    static uint8_t picture[BUBBLE * BUBBLE * 3];
+    char path[400];
+    Zip z;
+    Splash donut;
+    snprintf(path, sizeof path, "%s/app/files/core/core-large/1", plat_data_dir());
+    if (!zip_open(&z, path)) return false;
+    bool ok = splash_read(&donut, &z, "loading_donut.rgb");
+    zip_close(&z);
+    if (ok) {
+        // On a sky, lighter downwards. The bubble is round: what is seen of the picture is the circle in it
+        static const float up[3] = { 92, 186, 240 }, down[3] = { 190, 232, 252 };
+        for (int i = 0; i < BUBBLE * BUBBLE; i++) for (int k = 0; k < 3; k++)
+            picture[i * 3 + k] = (uint8_t)(up[k] + (down[k] - up[k]) * (float)(i / BUBBLE) / (BUBBLE - 1));
+        const int wide = donut.w - donut.left, high = donut.h - donut.top;
+        const float scale = (float)(wide > high ? wide : high) / DONUT;
+        const int w = (int)((float)wide / scale + 0.5f), h = (int)((float)high / scale + 0.5f);
+        put(picture, BUBBLE, BUBBLE, &donut, (float)donut.left, (float)donut.top, scale, (BUBBLE - w) / 2, (BUBBLE - h) / 2, w, h);
+        ok = to_palette(picture, BUBBLE, BUBBLE, colors) && png_write(file, picture, BUBBLE, BUBBLE, colors, false);
+    }
+    free(donut.file);
+    return ok;
+}
+
 bool livearea_make(const char *dir) {
     static const char page[] = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<livearea style=\"a1\" format-ver=\"01.00\" content-rev=\"2\">\n"
         "  <livearea-background>\n    <image>bg.png</image>\n  </livearea-background>\n  <gate>\n    <startup-image>startup.png</startup-image>\n  </gate>\n</livearea>\n";
@@ -214,20 +254,20 @@ bool livearea_make(const char *dir) {
     uint8_t *picture = calloc(W * H, 3);
     // The left part of Springfield, with the finger at the right, and the letters in the box with the start button
     bool ok = splash_read(&town, &z, "splashscreen.rgb") && picture;
-    if (ok) put(picture, &town, 0, 0, (float)(town.h - 4) / H, 0, 0, W, H);  // (its last rows are half empty)
+    if (ok) put(picture, W, H, &town, 0, 0, (float)(town.h - 4) / H, 0, 0, W, H);  // (its last rows are half empty)
     free(town.file);
     ok = splash_read(&letters, &z, "lang_en.rgb") && ok;
     if (ok) {
         const float wide = (float)(letters.w - letters.left), high = (float)(letters.h - letters.top), scale = wide / ROOM_W > high / ROOM_H ? wide / ROOM_W : high / ROOM_H;
         const int w = (int)(wide / scale + 0.5f), h = (int)(high / scale + 0.5f);
-        put(picture, &letters, (float)letters.left, (float)letters.top, scale, ROOM_X + (ROOM_W - w) / 2, ROOM_Y + (ROOM_H - h) / 2, w, h);
+        put(picture, W, H, &letters, (float)letters.left, (float)letters.top, scale, ROOM_X + (ROOM_W - w) / 2, ROOM_Y + (ROOM_H - h) / 2, w, h);
     }
     free(letters.file);
     zip_close(&z);
 
     static uint8_t colors[COLORS][3];
     snprintf(path, sizeof path, "%s/bg.png", dir);
-    ok = ok && to_palette(picture, colors) && mkdirs_for(path) && png_write(path, picture, W, H, colors, false);
+    ok = ok && to_palette(picture, W, H, colors) && mkdirs_for(path) && png_write(path, picture, W, H, colors, false);
     // The picture on the start button is empty: the page's own picture goes on behind it
     if (ok) memset(picture, 0, GATE_W * GATE_H);
     snprintf(path, sizeof path, "%s/startup.png", dir);
@@ -255,6 +295,7 @@ static void *work(void *unused) {
     struct stat st;
     snprintf(path, sizeof path, "%s/template.xml", g_dir);                   // (the last one written)
     const bool there = g_answer == MADE && stat(path, &st) == 0;
+    if (!there) { snprintf(path, sizeof path, "%s/bubble.png", plat_data_dir()); livearea_bubble(path); }
     if (!there && !livearea_make(g_dir)) { next_step(NO_PICTURE); return NULL; }
     next_step(WAS_MADE);
     while (step() == WAS_MADE) plat_sleep_ms(20);

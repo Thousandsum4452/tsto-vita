@@ -41,7 +41,7 @@ bool menu_prepare(void) {
     }
     return true;
 }
-static void end(void) { player_look(0); heap_give(g_draw); heap_give(g_back); g_draw = g_back = NULL; }
+static void end(void) { player_look(-1); heap_give(g_draw); heap_give(g_back); g_draw = g_back = NULL; }
 static bool begin(void) {
     g_draw = heap_take(PICTURE);
     g_back = heap_take(PICTURE);
@@ -79,18 +79,54 @@ bool menu_leads(void) { return g_leads; }
 
 // ---- the buttons and the touch screen ----------------------------------------------------------------------------------
 // What has been pressed since the last call; up and down come again while they are held. *where: what was touched
+// The Vita keeps what the last moments were, 60 a second. Drawing a menu takes longer than one, and a quick press or tap may be over when it is done: so everything
+// since the last look counts
+enum { MOMENTS = 32 };
+static unsigned held_since(SceCtrlData *pad) {   // all buttons that were down since then; pad: as it is now
+    static SceCtrlData seen[MOMENTS];
+    static uint64_t last;
+    const int n = sceCtrlPeekBufferPositive(0, seen, MOMENTS);
+    sceCtrlPeekBufferPositive(0, pad, 1);
+    unsigned down = pad->buttons;
+    for (int i = 0; i < n; i++) if (last && seen[i].timeStamp > last) down |= seen[i].buttons;
+    last = pad->timeStamp;
+    return down;
+}
+static bool finger_came(int *x, int *y) {        // a finger came down since then: where. Else where it is now (-1: nowhere), and false. x NULL: from now on
+    static SceTouchData seen[MOMENTS];
+    static uint64_t last;
+    static bool down;
+    const int n = sceTouchPeek(SCE_TOUCH_PORT_FRONT, seen, MOMENTS);
+    if (!x) {
+        down = true;                             // (one that is there when a menu opens doesn't count)
+        for (int i = 0; i < n; i++) if (seen[i].timeStamp > last) last = seen[i].timeStamp;
+        return false;
+    }
+    *x = *y = -1;
+    for (;;) {                                   // the oldest first
+        const SceTouchData *next = NULL;
+        for (int i = 0; i < n; i++) if (seen[i].timeStamp > last && (!next || seen[i].timeStamp < next->timeStamp)) next = &seen[i];
+        if (!next) return false;
+        last = next->timeStamp;
+        const bool now = next->reportNum > 0, came = now && !down;
+        down = now;
+        *x = now ? next->report[0].x / 2 : -1;
+        *y = now ? next->report[0].y / 2 : -1;
+        if (came) return true;                   // (what comes after it: next time)
+    }
+}
+
 static unsigned pressed(const UiView *v, int *where) {
     static const struct { unsigned button, in; } buttons[] = {
         { SCE_CTRL_UP, UI_IN_UP }, { SCE_CTRL_DOWN, UI_IN_DOWN }, { SCE_CTRL_CROSS, UI_IN_YES }, { SCE_CTRL_CIRCLE, UI_IN_BACK }, { SCE_CTRL_SQUARE, UI_IN_NEW },
         { SCE_CTRL_TRIANGLE, UI_IN_COPY }, { SCE_CTRL_SELECT, UI_IN_DELETE }, { SCE_CTRL_LEFT, UI_IN_LEFT }, { SCE_CTRL_RIGHT, UI_IN_RIGHT }, { SCE_CTRL_START, UI_IN_START } };
     static unsigned last = ~0u;                  // (what is held when a menu opens doesn't count)
     static uint64_t again;
-    static bool finger = true;
-    if (!v) { last = ~0u; finger = true; return 0; }
     SceCtrlData pad;
-    sceCtrlPeekBufferPositive(0, &pad, 1);
+    const unsigned held = held_since(&pad);
+    if (!v) { last = ~0u; finger_came(NULL, NULL); return 0; }
     unsigned now = 0;
-    for (size_t i = 0; i < sizeof buttons / sizeof *buttons; i++) if (pad.buttons & buttons[i].button) now |= buttons[i].in;
+    for (size_t i = 0; i < sizeof buttons / sizeof *buttons; i++) if (held & buttons[i].button) now |= buttons[i].in;
     float x = (float)(pad.lx - 128) / 127, y = (float)(pad.ly - 128) / 127, other_x = (float)(pad.rx - 128) / 127, other_y = (float)(pad.ry - 128) / 127;
     sticks_read(&x, &y, &other_x, &other_y);     // (the stick that moves the map does it here as well; switched off it counts for nothing)
     if (y < -0.55f) now |= UI_IN_UP;
@@ -105,12 +141,11 @@ static unsigned pressed(const UiView *v, int *where) {
     else if (t >= again) { fresh |= now & (UI_IN_UP | UI_IN_DOWN | UI_IN_LEFT | UI_IN_RIGHT); again = t + 110; }
     last = now;
     *where = UI_NOTHING;
-    SceTouchData td;
-    if (sceTouchPeek(SCE_TOUCH_PORT_FRONT, &td, 1) > 0) {
-        bool down = td.reportNum > 0;
-        const int there = !down ? UI_NOTHING : g_hidden ? UI_OK : player_touched(v, td.report[0].x / 2, td.report[0].y / 2);
-        if (down && (!finger || there <= UI_SLIDER)) *where = there;                   // (a slider goes along with the finger)
-        finger = down;
+    int fx = -1, fy = -1;
+    const bool came = finger_came(&fx, &fy);
+    if (fx >= 0) {
+        const int there = g_hidden ? UI_OK : player_touched(v, fx, fy);
+        if (came || there <= UI_SLIDER) *where = there;                      // (a slider goes along with the finger)
     }
     return fresh;
 }
@@ -264,11 +299,7 @@ bool menu_settle(void) {
     if (done || !towns_decided() || game_stage() == GAME_IN_TOWN) return true;
     done = true;
     if (pause_starts_anew()) return false;
-    const ScreenSize game = pause_game_size(), picture = pause_picture_size();
-    if (game.width != game_width() || game.height != game_height()) {
-        game_resize(game.width, game.height);
-        gl_screen(game.width, game.height, picture.width, picture.height);
-    }
+    game_settings("a town is chosen");
     events_decide();
     pause_town_opens();
     return true;

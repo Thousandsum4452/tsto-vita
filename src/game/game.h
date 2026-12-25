@@ -12,8 +12,8 @@ typedef struct {
 
 bool game_load(const GameSetup *s);   // load, link, constructors and JNI_OnLoad, in Android's order
 bool game_start(void);                // the Java calls Android makes before the first frame
-void game_performance(void);          // the setting "performance" counts from now on
-void game_resize(int width, int height);      // before the town is asked for
+// What the settings say and what the game does: whatever differs is set right, and the log says how it is. When a town opens, and after each menu
+void game_settings(const char *when);
 int game_width(void);
 int game_height(void);
 void game_frame(void);                // one frame (BGCoreJNIBridge.OGLESRender)

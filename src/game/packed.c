@@ -46,14 +46,24 @@ static bool read_packed(const PackedFile *f, uint8_t *to) {
     }
     return ok;
 }
+uint8_t *packed_read_as_is(PackedFile *f) {
+    const ZipEntry *e = f->entry;
+    uint8_t *packed = e->method == DEFLATED ? heap_take(e->packed_size) : NULL;
+    if (packed && read_packed(f, packed)) return packed;
+    heap_give(packed);
+    return NULL;
+}
+bool packed_unpack(const PackedFile *f, const uint8_t *packed, void *to) {
+    struct libdeflate_decompressor *d = libdeflate_alloc_decompressor();
+    const bool ok = d && libdeflate_deflate_decompress(d, packed, f->entry->packed_size, to, f->entry->size, NULL) == LIBDEFLATE_SUCCESS;
+    if (d) libdeflate_free_decompressor(d);
+    return ok;
+}
 bool packed_read_all(PackedFile *f, void *to) {
     const ZipEntry *e = f->entry;
     if (e->method == STORED) return e->packed_size == e->size && read_packed(f, to);
-    if (e->method != DEFLATED) return false;
-    uint8_t *packed = heap_take(e->packed_size);
-    struct libdeflate_decompressor *d = packed ? libdeflate_alloc_decompressor() : NULL;
-    const bool ok = d && read_packed(f, packed) && libdeflate_deflate_decompress(d, packed, e->packed_size, to, e->size, NULL) == LIBDEFLATE_SUCCESS;
-    if (d) libdeflate_free_decompressor(d);
+    uint8_t *packed = packed_read_as_is(f);
+    const bool ok = packed && packed_unpack(f, packed, to);
     heap_give(packed);
     return ok;
 }

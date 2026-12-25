@@ -179,6 +179,20 @@ static void move_all(char *signs, uint32_t seconds) {
     }
 }
 
+// Has the time of any sign run out? All 1,400 are asked, one after the other in a tree. Every fourth frame is enough for something that is counted in seconds
+static void (*g_run_out)(char *signs, uint32_t seconds);
+static void run_out(char *signs, uint32_t seconds) {
+    enum { EVERY = 4 };
+    static float waited;
+    float t;
+    memcpy(&t, &seconds, sizeof t);
+    waited += t;
+    if (g_frames % EVERY) return;
+    memcpy(&seconds, &waited, sizeof seconds);
+    waited = 0;
+    g_run_out(signs, seconds);
+}
+
 // ---- the windows' way through all of them --------------------------------------------------------------------------------------
 // The signs are parts of a window as well. Twice in a frame the game goes through all windows with all their parts: where are they on the screen, and
 // then to draw them. For that time the hidden signs are taken out of the list of parts.
@@ -315,6 +329,7 @@ static void go_on(Signs *s, uint32_t seconds) {  // the animations of all signs
 #define MOVED_ALL 0x1197dc0u
 #define GO_ON 0x1199040u                         // void (signs, seconds)
 #define ALL_OVER 0x118a588u
+#define RUN_OUT 0x1197660u                       // void (signs, seconds)
 #define PLACE_ALL 0x1199324u                     // void (windows): all windows with all their parts
 #define DRAW_ALL 0x118aeb0u
 #define PUT_IN 0x1368a34u                        // into and out of any tree of the game
@@ -329,7 +344,7 @@ void farsigns_apply(const SoModule *m) {
         { MOVE_ALL, { 0xe5946018u, 0xe2845014u, 0xe1560005u, 0x0a000009u } }, { GO_ON, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd01cu, 0xe5905034u } },
         { ALL_OVER, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd01cu, 0xe1a09001u } }, { PUT_IN, { 0xe92d48f0u, 0xe28db010u, 0xe3a07000u, 0xe3530000u } },
         { PLACE_ALL, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b04u } }, { DRAW_ALL, { 0xe92d4df0u, 0xe28db018u, 0xe24dd010u, 0xe1a04000u } },
-        { TAKE_OUT, { 0xe92d48f0u, 0xe28db010u, 0xe281c008u, 0xe8904010u } } };
+        { TAKE_OUT, { 0xe92d48f0u, 0xe28db010u, 0xe281c008u, 0xe8904010u } }, { RUN_OUT, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b02u } } };
     if (!m) return;
     for (size_t i = 0; i < sizeof known / sizeof *known; i++)
         if (memcmp((const void *)(m->base + known[i].at), known[i].code, sizeof known[i].code)) {
@@ -345,6 +360,7 @@ void farsigns_apply(const SoModule *m) {
     g_pages = (void *const *)(m->base + 0x1a546c4u);
     g_show = (void (*)(Part *, uint32_t))(m->base + SHOW);
     g_move = (void (*)(char *, Part *, uint32_t, uint32_t))so_hook_keep(m->base + MOVE, (void *)move);
+    g_run_out = (void (*)(char *, uint32_t))so_hook_keep(m->base + RUN_OUT, (void *)run_out);
     g_all_over = (void (*)(void *, Signs *, void *, uint32_t, uint32_t))(m->base + ALL_OVER);
     g_put_in = (void (*)(Node *, Node *, const End *, uint32_t))so_hook_keep(m->base + PUT_IN, (void *)put_in);
     g_take_out = (void (*)(Node *, const End *))so_hook_keep(m->base + TAKE_OUT, (void *)take_out);

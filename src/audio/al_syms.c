@@ -68,6 +68,14 @@ static void *open_device(const char *name) {
     else LOGE("sound", "the sound device could not be opened: no sound");
     return d;
 }
+// The library makes 256 voices at once, 8 MB of them. No more than a few dozen sounds are ever played together; should there be more, it makes more itself
+void AllocateVoices(void *context, int voices, int sends) __attribute__((weak));
+static void *create_context(void *device, const int *how) {
+    enum { VOICES = 48 };
+    void *c = alcCreateContext(device, how);
+    if (c && AllocateVoices) AllocateVoices(c, VOICES, 0);                    // (nothing plays yet, so nobody looks at them)
+    return c;
+}
 static void play(unsigned source) {
     static bool told;
     if (!told) {
@@ -106,7 +114,7 @@ const SymEntry g_al_syms[] = {
     SYM_AS("alSourcef", sfp_alSourcef),
     SYM(alSourcei),
     SYM(alcCloseDevice),
-    SYM(alcCreateContext),
+    SYM_AS("alcCreateContext", create_context),
     SYM(alcDestroyContext),
     SYM(alcGetCurrentContext),
     SYM(alcMakeContextCurrent),

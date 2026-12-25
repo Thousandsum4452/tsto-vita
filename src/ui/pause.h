@@ -6,7 +6,7 @@
 typedef enum { PAUSE_STAYS, PAUSE_GOES_ON, PAUSE_RESTARTS, PAUSE_CLOSES } PauseAnswer;
 void pause_open(void);
 void pause_open_before(void);                    // the same menu before the game begins, from the towns: it GOES_ON back to them
-void pause_town_opens(void);                     // size and event as they are set now are in use from here on
+void pause_town_opens(void);                     // the event as it is set now is in use from here on
 bool pause_starts_anew(void);                    // something was changed there that needs the app to start again
 const UiView *pause_view(const char *corner);
 PauseAnswer pause_press(unsigned in, int where); // UI_IN_...; where: what a finger touched, or UI_NOTHING
@@ -17,5 +17,4 @@ const char *pause_tip(unsigned n);               // a line about the buttons, as
 
 // The settings that count from the next start
 typedef struct { int width, height; } ScreenSize;
-ScreenSize pause_game_size(void);                // the screen the game thinks of. The smaller, the bigger its buttons are
-ScreenSize pause_picture_size(void);             // and how it is drawn
+ScreenSize pause_picture_size(void);             // how many points the game's picture has: all of the screen, or fewer

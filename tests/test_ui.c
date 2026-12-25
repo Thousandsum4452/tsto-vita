@@ -6,12 +6,14 @@
 #include "../src/server/towns.h"
 #include "../src/game/donuts.h"
 #include "../src/game/events.h"
+#include "../src/game/size.h"
 #include "../src/ui/chooser.h"
 #include "../src/ui/overlay.h"
 #include "../src/ui/pause.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 static int g_fail, g_pass;
 #define CHECK(c) do { if (c) g_pass++; else { g_fail++; printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -41,8 +43,22 @@ bool donuts_give(int n) { if (g_in_town) g_given += n; return g_in_town; }
 
 static const UiView *pause_now(void) { return pause_view(""); }
 static PauseAnswer pause_do(unsigned in) { return pause_press(in, UI_NOTHING); }
-static bool pause_at(const char *text) {         // goes to that row
-    for (int i = 0; i < pause_now()->n; i++) { if (!strncmp(pause_now()->row[pause_now()->at].text, text, strlen(text))) return true; pause_do(UI_IN_DOWN); }
+static bool on_page(const char *row) {
+    for (int i = 0; i < pause_now()->n; i++) { if (!strncmp(pause_now()->row[pause_now()->at].text, row, strlen(row))) return true; pause_do(UI_IN_DOWN); }
+    return false;
+}
+static bool is_main(void) { return pause_now()->main; }
+static bool pause_at(const char *row) {          // goes to that row, on this page or, over the main one, on another
+    static const char *const pages[] = { "Cheats", "Video", "Controls" };
+    if (on_page(row)) return true;
+    while (!is_main() && strcmp(pause_now()->title, "Restart for it now?")) pause_do(UI_IN_BACK);
+    if (on_page(row)) return true;
+    for (int p = 0; p < 3 && is_main(); p++) {
+        if (!on_page(pages[p])) continue;
+        pause_do(UI_IN_YES);
+        if (on_page(row)) return true;
+        pause_do(UI_IN_BACK);
+    }
     return false;
 }
 static const char *value(void) { return pause_now()->row[pause_now()->at].value; }
@@ -56,21 +72,22 @@ static void test_pause(void) {
     g_in_town = false;
     CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && g_given == 2000 && !strcmp(value(), "+ 2000") && pause_do(UI_IN_RIGHT) == PAUSE_STAYS);
     // what can be turned, there and back: then nothing asks for a restart
-    CHECK(pause_picture_size().width == 960 && pause_game_size().width == 720);
-    CHECK(pause_at("Picture") && pause_do(UI_IN_YES) == PAUSE_STAYS && pause_picture_size().width == 720 && !settings_number("sharp-picture", 1) && strstr(pause_now()->hint, "restart"));
+    CHECK(pause_picture_size().width == 960 && size_chosen() == 2);
+    CHECK(pause_at("Picture") && pause_do(UI_IN_YES) == PAUSE_STAYS && pause_picture_size().width == 720 && !settings_number("full-picture", 1) && strstr(pause_now()->hint, "restart"));
     CHECK(pause_do(UI_IN_RIGHT) == PAUSE_STAYS && pause_picture_size().width == 960 && !strstr(pause_now()->hint, "restart"));
-    CHECK(pause_at("The game's buttons") && !strcmp(value(), "big") && pause_do(UI_IN_RIGHT) == PAUSE_STAYS && !strcmp(value(), "very big") && pause_game_size().width == 640);
-    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && pause_game_size().width == 960 && pause_do(UI_IN_LEFT) == PAUSE_STAYS && pause_do(UI_IN_LEFT) == PAUSE_STAYS && !strcmp(value(), "big"));
+    CHECK(pause_at("The game's buttons") && !strcmp(value(), "big") && pause_do(UI_IN_RIGHT) == PAUSE_STAYS && !strcmp(value(), "very big") && size_chosen() == 3 && !strstr(pause_now()->hint, "restart"));
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(value(), "huge") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(value(), "normal") && size_chosen() == 0);
+    CHECK(pause_do(UI_IN_LEFT) == PAUSE_STAYS && pause_do(UI_IN_LEFT) == PAUSE_STAYS && pause_do(UI_IN_LEFT) == PAUSE_STAYS && !strcmp(value(), "big") && SIZES >= 4);
     CHECK(pause_at("Control tips") && !strcmp(value(), "on") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(value(), "off") && pause_do(UI_IN_YES) == PAUSE_STAYS && settings_number("tips", 0));
     CHECK(pause_at("Performance mode") && !strcmp(value(), "on") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(value(), "off") && !settings_number("performance", 1));
     CHECK(pause_do(UI_IN_LEFT) == PAUSE_STAYS && settings_number("performance", 0) == 1 && !strstr(pause_now()->hint, "restart"));
-    CHECK(pause_at("Frame counter") && pause_do(UI_IN_YES) == PAUSE_STAYS && settings_number("show-fps", 0) == 1 && pause_do(UI_IN_BACK) == PAUSE_GOES_ON);
+    CHECK(pause_at("Frame counter") && pause_do(UI_IN_YES) == PAUSE_STAYS && settings_number("show-fps", 0) == 1 && !strcmp(pause_now()->title, "Video") && pause_do(UI_IN_BACK) == PAUSE_STAYS && is_main() && pause_do(UI_IN_BACK) == PAUSE_GOES_ON);
     // an event: it comes with a restart, which is asked for
     pause_open();
     CHECK(pause_at("Event") && !strcmp(value(), "by the calendar, Christmas") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(pause_now()->title, "Event") && !pause_now()->at && pause_now()->n == 4);
-    CHECK(pause_do(UI_IN_DOWN) == PAUSE_STAYS && pause_do(UI_IN_BACK) == PAUSE_STAYS && !g_event && !strcmp(pause_now()->title, "Paused"));
+    CHECK(pause_do(UI_IN_DOWN) == PAUSE_STAYS && pause_do(UI_IN_BACK) == PAUSE_STAYS && !g_event && !strcmp(pause_now()->title, "Cheats") && !strcmp(pause_now()->row[pause_now()->at].text, "Event"));
     CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && pause_at("Halloween") && pause_do(UI_IN_YES) == PAUSE_STAYS && g_event == 2 && pause_at("Event") && !strcmp(value(), "Halloween"));
-    CHECK(pause_do(UI_IN_BACK) == PAUSE_STAYS && !strcmp(pause_now()->title, "Restart for it now?") && pause_do(UI_IN_YES) == PAUSE_GOES_ON);
+    CHECK(pause_do(UI_IN_BACK) == PAUSE_STAYS && is_main() && pause_do(UI_IN_BACK) == PAUSE_STAYS && !strcmp(pause_now()->title, "Restart for it now?") && pause_do(UI_IN_YES) == PAUSE_GOES_ON);
     pause_open();                                                            // "later": the next time it is asked again
     CHECK(pause_do(UI_IN_BACK) == PAUSE_STAYS && pause_do(UI_IN_DOWN) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_RESTARTS);
     pause_open();
@@ -78,7 +95,7 @@ static void test_pause(void) {
     g_event = 0;
     // another button for something
     pause_open();
-    CHECK(pause_at("Controls") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(pause_now()->title, "Controls") && !strcmp(pause_now()->row[pause_now()->at].text, "Sticks") && pause_at("Tap, OK"));
+    CHECK(pause_at("Controls") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(pause_now()->title, "Controls") && !strcmp(pause_now()->row[pause_now()->at].text, "Screen buttons") && pause_at("Tap, OK"));
     CHECK(!pause_wants_button() && pause_do(UI_IN_YES) == PAUSE_STAYS && pause_wants_button() && !strcmp(value(), "press a button"));
     pause_button(PAD_TRIANGLE);
     CHECK(!pause_wants_button() && pad_button(DO_TAP) == PAD_TRIANGLE && !strcmp(value(), UI_TRIANGLE) && !strcmp(settings_get("button-tap", ""), "triangle"));
@@ -133,14 +150,14 @@ static void test_pause(void) {
     // a finger on each row that can be seen does what the button does
     pause_open();
     CHECK(pause_press(0, player_touched(pause_now(), 200, 230)) == PAUSE_GOES_ON);
+    CHECK(pause_press(0, player_touched(pause_now(), 200, 290)) == PAUSE_STAYS && !strcmp(pause_now()->title, "Cheats"));
     CHECK(pause_press(0, player_touched(pause_now(), 200, 290)) == PAUSE_STAYS && !strcmp(pause_now()->title, "Event"));
     // everything of it is drawn inside the picture
     bool all = true;
     pause_open();
-    for (int page = 0; page < 4; page++) {
-        const char *const rows[] = { "", "Event", "Controls", "Controls" };
-        if (page) { while (strcmp(pause_now()->title, "Paused")) pause_do(UI_IN_BACK); pause_at(rows[page]); pause_do(UI_IN_YES); }
-        if (page == 3) { pause_at("Sticks"); pause_do(UI_IN_YES); }
+    for (int page = 0; page < 6; page++) {
+        const char *const rows[] = { "", "Event", "Controls", "Sticks", "Cheats", "Video" };
+        if (page) CHECK(pause_at(rows[page]) && pause_do(UI_IN_YES) == PAUSE_STAYS);
         for (int i = 0; i < pause_now()->n; i++) { all = all && draw(pause_now(), 0); pause_do(UI_IN_DOWN); }
     }
     CHECK(all);
@@ -181,29 +198,25 @@ static void test_looks(void) {
         const int now = look % UI_LOOKS;
         CHECK(pause_at("Menu look") && pause_do(UI_IN_YES) == PAUSE_STAYS && settings_number("menu-look", 9) == now && !strcmp(value(), player_look_name(now)));
         bool all = true;
-        static const char *const rows[] = { "", "Event", "Controls", "Controls" };
-        for (int page = 0; page < 4; page++) {
+        static const char *const rows[] = { "", "Event", "Controls", "Sticks", "Cheats", "Video" };
+        for (int page = 0; page < 6; page++) {
+            while (!is_main()) pause_do(UI_IN_BACK);
             if (page) { pause_at(rows[page]); pause_do(UI_IN_YES); }
-            if (page == 3) { pause_at("Sticks"); pause_do(UI_IN_YES); }
             for (int i = 0; i < pause_now()->n; i++) {
                 for (int lower = -26; lower <= 560; lower += 73) all = all && draw(pause_now(), lower);
                 do all = all && draw(pause_now(), 0); while (player_moves());
                 pause_do(UI_IN_DOWN);
             }
-            const int x = now == 2 && !page ? 379 : 300, was = pause_now()->at, hit = player_touched(pause_now(), x, now == 0 ? 330 : 250);
-            all = all && (hit >= 0 ? hit < pause_now()->n : now == 2 && !page && hit == UI_OK) && pause_now()->at == was;
-            if (page) pause_do(UI_IN_BACK);
-            if (page == 3) pause_do(UI_IN_BACK);
+            const bool flows = now == 2 && pause_now()->row[0].icon;
+            const int x = flows ? 379 : 300, was = pause_now()->at, hit = player_touched(pause_now(), x, now == 0 ? 330 : 250);
+            all = all && (hit >= 0 ? hit < pause_now()->n : flows ? hit == UI_OK : pause_now()->n < 5) && pause_now()->at == was;           // (a short page has nothing there)
             if (getenv("LOOKS")) {
-                pause_at(page ? rows[page] : "Controls");
-                if (page) pause_do(UI_IN_YES);
-                if (page == 3) { pause_at("Sticks"); pause_do(UI_IN_YES); }
+                pause_do(UI_IN_DOWN);
                 do draw(pause_now(), 0); while (player_moves());
-                keep(now, page);
-                if (page) pause_do(UI_IN_BACK);
-                if (page == 3) pause_do(UI_IN_BACK);
+                keep(now, page < 4 ? page : page + 2);
             }
         }
+        while (!is_main()) pause_do(UI_IN_BACK);
         for (unsigned t = 0; t < 40; t++) all = all && draw(loading_view(1000 + t * 900, "A town with a very long name in deed 12"), t == 39 ? 0 : (int)t * 9 - 20);
         keep(now, 5);
         chooser_open();
@@ -212,8 +225,39 @@ static void test_looks(void) {
         CHECK(all);
     }
     player_files("ui/not-there/");
-    CHECK(!player_look(2) && draw(pause_now(), 0) && !player_look(1));
+    CHECK(!player_look(2) && draw(pause_now(), 0) && !player_look(1) && player_look(0) && draw(pause_now(), 0));
     player_files("ui/");
+}
+// Signs out of the game, made here: those that are there are shown, where one is missing the drawn one is, and a file that isn't whole counts for nothing
+static uint32_t what_is_shown(void) { uint32_t s = 1; for (int i = 0; i < PIXELS; i++) s = (s ^ g_picture[i]) * 16777619u; return s; }
+static void test_tiles(void) {
+    char file[300];
+    snprintf(file, sizeof file, "%s/tiles.bin", plat_data_dir());
+    UiTiles t = { .magic = UI_TILES_MAGIC, .n = UI_GAME_ICONS - 1 };
+    t.there[UI_GO_ON - 1] = t.there[UI_TAP - 1] = 1;
+    static uint32_t point[UI_TILE_W * UI_TILE_H];
+    for (int i = 0; i < UI_TILE_W * UI_TILE_H; i++) point[i] = 0xff30c0f0u;
+    FILE *f = fopen(file, "wb");
+    CHECK(f && fwrite(&t, sizeof t, 1, f) == 1);
+    for (int i = 1; i < UI_GAME_ICONS; i++) CHECK(fwrite(point, sizeof point, 1, f) == 1);
+    const long whole = ftell(f);
+    fclose(f);
+    pause_open();
+    CHECK(player_look(0) && draw(pause_now(), 0));
+    const uint32_t drawn = what_is_shown();
+    player_icons(file);
+    CHECK(player_look(0) && draw(pause_now(), 0) && what_is_shown() != drawn);
+    int yellow = 0;
+    for (int i = 0; i < PIXELS; i++) yellow += g_picture[i] == 0xff30c0f0u;
+    CHECK(yellow == UI_TILE_W * UI_TILE_H);      // (one of the rows that are shown has one)
+    CHECK(pause_at("Tap, OK") && draw(pause_now(), 0) && pause_do(UI_IN_BACK) == PAUSE_STAYS);
+    CHECK(player_look(1) && draw(pause_now(), 0) && player_look(0));
+    CHECK(!truncate(file, whole - 1) && player_look(0) && draw(pause_now(), 0));
+    yellow = 0;
+    for (int i = 0; i < PIXELS; i++) yellow += g_picture[i] == 0xff30c0f0u;
+    CHECK(!yellow);
+    player_icons("");
+    CHECK(player_look(-1) || player_look(0));
 }
 // The same menu before the game begins: without what needs a town. The size and the event count at once, the picture needs a new start
 static void test_before(void) {
@@ -231,7 +275,7 @@ static void test_before(void) {
     CHECK(pause_do(UI_IN_BACK) == PAUSE_GOES_ON);
     pause_open_before();
     CHECK(pause_at("Picture") && pause_do(UI_IN_YES) == PAUSE_STAYS && pause_starts_anew() && pause_do(UI_IN_YES) == PAUSE_STAYS && !pause_starts_anew());
-    CHECK(pause_do(UI_IN_BACK) == PAUSE_GOES_ON);
+    CHECK(pause_do(UI_IN_BACK) == PAUSE_STAYS && pause_do(UI_IN_BACK) == PAUSE_GOES_ON);
     events_choose(0);
     pause_town_opens();
 }
@@ -394,6 +438,7 @@ int main(void) {
     test_buttons();
     test_pause();
     test_looks();
+    test_tiles();
     test_before();
     test_overlay();
     draw_unload();

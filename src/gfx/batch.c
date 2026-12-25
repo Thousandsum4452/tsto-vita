@@ -12,6 +12,8 @@
 //
 // What lies outside the screen isn't drawn at all.
 //
+// And what was drawn can be drawn once more, by the same corners, moved and larger or smaller: batch_keep(), for frames in which only the map moves.
+//
 // The corners have to be read for that. The graphics have them in memory that the processor's cache leaves out, and its indices in video memory: slow to
 // read there. So for small ones there is a copy (`copy_of`).
 #include "batch.h"
@@ -39,13 +41,15 @@ typedef struct {
 typedef struct { Program *p; GLuint texture; float colour[4]; uint32_t cells[ROWS]; int first, last; } Batch;
 typedef struct { uint32_t at; uint16_t n; int16_t next; } Part;               // the indices of one drawing
 
+typedef struct { GLenum from, to, what[SWITCHES]; bool on[SWITCHES]; } Blending;                      // how things blend, and what is on or off. 0: not known
+
 static struct {                                  // what the game has set
     GLuint program, texture[2], array, elements;
     unsigned unit, enabled;
     Attribute a[ATTRIBUTES];
-    GLenum from, to, what[SWITCHES];             // how things blend, and what is on or off. 0: not known
-    bool on[SWITCHES];
+    Blending b;                                  // 0: it is set again, whatever it is
 } g_game;
+static Blending g_is = { .from = GL_ONE, .to = GL_ZERO };                    // how it really is
 static Program g_program[PROGRAMS], *g_now;      // g_now: the game's, when it is one that can be joined
 static Batch g_batch[BATCHES];
 static int g_batches, g_parts, g_indices;
@@ -134,8 +138,8 @@ static bool ready(void) {
     if (g_off) LOGW("gl", "no memory to join drawings");
     return !g_off;
 }
-static void layout(const Program *p) {           // where the corners of what waits are
-    const uint8_t *at = (const uint8_t *)(uintptr_t)(g_from % ROOM * sizeof(Corner));
+static void layout(const Program *p, uint32_t from) {                        // the corners are from there on
+    const uint8_t *at = (const uint8_t *)(uintptr_t)(from % ROOM * sizeof(Corner));
     glVertexAttribPointer((GLuint)p->place, 3, GL_FLOAT, GL_FALSE, sizeof(Corner), at);
     glEnableVertexAttribArray((GLuint)p->place);
     if (p->texture) {
@@ -147,6 +151,34 @@ static void layout(const Program *p) {           // where the corners of what wa
         glEnableVertexAttribArray((GLuint)p->rgba);
     }
 }
+// ---- what is kept, to be shown again ----
+enum { KEPT = 320 };
+typedef struct { Program *p; GLuint texture; float colour[4]; uint32_t from; int at, n; uint8_t with; } Kept;
+static struct {
+    bool now, whole;                             // now: what is drawn is kept
+    const char *why;                             // it isn't whole
+    uint32_t begun;                              // its first corner
+    int n, indices, withs;
+    uint16_t *index;                             // INDICES
+    Kept drawn[KEPT];
+    Blending with[32];
+} g_kept;
+static void not_kept(const char *why) { if (g_kept.now && g_kept.whole) { g_kept.whole = false; g_kept.why = why; } }
+static void forget_kept(void) { if (!g_kept.now) { g_kept.whole = false; g_kept.why = "a picture or a shader is gone"; } }
+static void keep(const Batch *b, const uint16_t *order, int n) {
+    if (!g_kept.whole) return;
+    if (g_kept.n == KEPT || g_kept.indices + n > INDICES) { not_kept("too much"); return; }
+    if (!g_kept.withs || memcmp(&g_kept.with[g_kept.withs - 1], &g_is, sizeof g_is)) {
+        if (g_kept.withs == (int)(sizeof g_kept.with / sizeof *g_kept.with)) { not_kept("too many ways of blending"); return; }
+        g_kept.with[g_kept.withs++] = g_is;
+    }
+    Kept *k = &g_kept.drawn[g_kept.n++];
+    *k = (Kept){ .p = b->p, .texture = b->texture, .from = g_from, .at = g_kept.indices, .n = n, .with = (uint8_t)(g_kept.withs - 1) };
+    memcpy(k->colour, b->colour, sizeof k->colour);
+    memcpy(g_kept.index + g_kept.indices, order, (size_t)n * sizeof *order);
+    g_kept.indices += n;
+}
+
 static void draw_all(void) {
     static const float as_it_is[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
     if (!g_batches) return;
@@ -163,7 +195,7 @@ static void draw_all(void) {
         Program *p = b->p;
         if (p != with) {
             if (p->id != program) glUseProgram(program = p->id);
-            layout(p);
+            layout(p, g_from);
             glUniformMatrix4fv(p->matrix, 1, GL_FALSE, as_it_is);
             p->m_new = true;
             with = p;
@@ -182,6 +214,7 @@ static void draw_all(void) {
         }
         glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, order);
         g_count.calls++;
+        if (g_kept.now) keep(b, order, n);
     }
     glBindVertexArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, g_game.array);
@@ -192,11 +225,61 @@ static void draw_all(void) {
     g_from = g_used;
     work_end(WORK_DRAWING, begun, 0);
 }
+static void blend_as(const Blending *b) {        // (what isn't in it was never touched)
+    if (b->from != g_is.from || b->to != g_is.to) { g_next.blend_function(b->from, b->to); g_is.from = b->from; g_is.to = b->to; }
+    for (int i = 0; i < SWITCHES && b->what[i]; i++)
+        if (b->on[i] != g_is.on[i]) { (b->on[i] ? g_next.enable : g_next.disable)(b->what[i]); g_is.on[i] = b->on[i]; }
+}
+void batch_keep(bool on) {
+    draw_all();
+    g_kept.now = on;
+    if (!on) return;
+    if (!g_kept.index) g_kept.index = malloc(INDICES * sizeof *g_kept.index);
+    g_kept.whole = g_kept.index != NULL;
+    g_kept.why = g_kept.whole ? NULL : "no memory";
+    g_kept.begun = g_used;
+    g_kept.n = g_kept.indices = g_kept.withs = 0;
+}
+bool batch_is_kept(void) { return g_kept.whole && !g_kept.now; }
+const char *batch_why_not_kept(void) { return g_kept.whole ? NULL : g_kept.why; }
+void batch_show_again(const float to[16]) {
+    draw_all();
+    if (!batch_is_kept() || !g_kept.n) return;
+    const uint64_t begun = work_begin();
+    const Blending was = g_is;
+    g_begun[g_frame % FRAMES] = g_kept.begun;    // (the graphics use its corners in this frame as well)
+    glBindVertexArray(g_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, g_buffer);
+    if (g_game.unit) glActiveTexture(GL_TEXTURE0);
+    GLuint program = g_game.program, texture = g_game.texture[0];
+    const Kept *before = NULL;
+    for (int i = 0; i < g_kept.n; i++) {
+        const Kept *k = &g_kept.drawn[i];
+        Program *p = k->p;
+        blend_as(&g_kept.with[k->with]);
+        const bool another = !before || p != before->p;
+        if (another && p->id != program) glUseProgram(program = p->id);
+        if (another) { glUniformMatrix4fv(p->matrix, 1, GL_FALSE, to); p->m_new = true; }
+        if (another || k->from != before->from) layout(p, k->from);
+        if (p->colour != -1 && (another || memcmp(before->colour, k->colour, sizeof k->colour))) { glUniform4fv(p->colour, 1, k->colour); p->c_new = true; }
+        if (p->texture && k->texture != texture) glBindTexture(GL_TEXTURE_2D, texture = k->texture);
+        glDrawElements(GL_TRIANGLES, k->n, GL_UNSIGNED_SHORT, g_kept.index + k->at);
+        g_count.calls++;
+        before = k;
+    }
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, g_game.array);
+    if (program != g_game.program) glUseProgram(g_game.program);
+    if (texture != g_game.texture[0]) glBindTexture(GL_TEXTURE_2D, g_game.texture[0]);
+    if (g_game.unit) glActiveTexture(GL_TEXTURE0 + g_game.unit);
+    blend_as(&was);
+    work_end(WORK_DRAWING, begun, 0);
+}
 void batch_end_frame(void) {
     draw_all();
     g_begun[++g_frame % FRAMES] = g_used;
-    g_game.from = g_game.to = 0;
-    memset(g_game.what, 0, sizeof g_game.what);
+    g_game.b.from = g_game.b.to = 0;
+    memset(g_game.b.what, 0, sizeof g_game.b.what);
     g_count.frames++;
 }
 BatchCount batch_count(void) {
@@ -337,7 +420,8 @@ static bool join(GLenum mode, GLsizei n, GLenum type, const void *indices) {
     if (uv == place + 12 && !rgba && step == uv_step) put_plain(to, place, step, corners, m, &least, &greatest);
     else put_any(to, place, step, uv, uv_step, rgba, rgba_step, corners, m, &least, &greatest);
     const float left = vgetq_lane_f32(least, 0), right = vgetq_lane_f32(greatest, 0), below = vgetq_lane_f32(least, 1), above = vgetq_lane_f32(greatest, 1);
-    if (!(left <= 1 && right >= -1 && below <= 1 && above >= -1)) { g_count.left_out++; return true; }                // nobody sees it
+    const float edge = g_kept.now ? BATCH_EDGE : 1;
+    if (!(left <= edge && right >= -edge && below <= edge && above >= -edge)) { g_count.left_out++; return true; }                // nobody sees it
 
     const uint32_t cells = across(left, right);
     const int low = below <= -1 ? 0 : (int)((below + 1) * (ROWS / 2)), high = above >= 1 ? ROWS - 1 : (int)((above + 1) * (ROWS / 2));
@@ -360,6 +444,7 @@ static bool join(GLenum mode, GLsizei n, GLenum type, const void *indices) {
 }
 static void before_another(void) {               // something is drawn as the game says: what came before it, and what it has set
     draw_all();
+    not_kept("something is drawn by itself");
     Program *p = g_now;
     if (!p) return;
     if (p->m_new) { g_next.uniform_matrix(p->matrix, 1, GL_FALSE, p->m); p->m_new = false; }
@@ -393,12 +478,14 @@ static void uniform_matrix(GLint where, GLsizei n, GLboolean turned, const GLflo
     if (g_now && where == g_now->matrix && n == 1 && !turned) { memcpy(g_now->m, m, sizeof g_now->m); g_now->m_new = true; return; }
     if (where == -1) return;
     draw_all();
+    not_kept("another matrix");
     g_next.uniform_matrix(where, n, turned, m);
 }
 static void uniform4(GLint where, GLsizei n, const GLfloat *v) {
     if (g_now && where == g_now->colour && n == 1) { memcpy(g_now->c, v, sizeof g_now->c); g_now->c_new = true; return; }
     if (where == -1) return;
     draw_all();
+    not_kept("another colour");
     g_next.uniform4(where, n, v);
 }
 static void bind_texture(GLenum target, GLuint id) {
@@ -431,11 +518,17 @@ static void enable_array(GLuint i) { g_next.enable_array(i); if (i < ATTRIBUTES)
 static void disable_array(GLuint i) { g_next.disable_array(i); if (i < ATTRIBUTES) g_game.enabled &= ~(1u << i); }
 static void delete_program(GLuint id) {
     draw_all();
+    not_kept("a shader is gone");
+    forget_kept();
     Program *p = find(id);
     if (p) { if (p == g_now) g_now = NULL; *p = (Program){ 0 }; }
     g_next.delete_program(id);
 }
-static void delete_textures(GLsizei n, const GLuint *ids) { draw_all(); g_next.delete_textures(n, ids); }
+static void delete_textures(GLsizei n, const GLuint *ids) {
+    draw_all();
+    for (int i = 0; i < g_kept.n; i++) for (GLsizei k = 0; k < n; k++) if (g_kept.drawn[i].texture == ids[k]) { not_kept("a picture is gone"); forget_kept(); i = g_kept.n; break; }
+    g_next.delete_textures(n, ids);
+}
 static void delete_buffers(GLsizei n, const GLuint *ids) {
     for (GLsizei i = 0; i < n; i++) {
         if (!ids[i]) continue;
@@ -448,37 +541,42 @@ static void delete_buffers(GLsizei n, const GLuint *ids) {
 }
 static void tex_image(GLenum target, GLint level, GLint kind, GLsizei w, GLsizei h, GLint edge, GLenum format, GLenum type, const void *data) {
     draw_all();
+    not_kept("a picture comes");
     g_next.tex_image(target, level, kind, w, h, edge, format, type, data);
 }
 static void tex_sub_image(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, const void *data) {
     draw_all();
+    not_kept("a picture comes");
     g_next.tex_sub_image(target, level, x, y, w, h, format, type, data);
 }
 // Blending is set before nearly every drawing, mostly to what it is already. (At the start of a frame nothing is taken for granted.)
 static void blend_function(GLenum from, GLenum to) {
-    if (g_game.from == from && g_game.to == to) return;
+    if (g_game.b.from == from && g_game.b.to == to) return;
     draw_all();
     g_next.blend_function(from, to);
-    g_game.from = from;
-    g_game.to = to;
+    g_is.from = g_game.b.from = from;
+    g_is.to = g_game.b.to = to;
 }
 static void turn(GLenum what, bool on) {
     int i = 0;
-    while (i < SWITCHES && g_game.what[i] != what && g_game.what[i]) i++;
-    if (i < SWITCHES && g_game.what[i] == what && g_game.on[i] == on) return;
+    while (i < SWITCHES && g_game.b.what[i] != what && g_game.b.what[i]) i++;
+    if (i < SWITCHES && g_game.b.what[i] == what && g_game.b.on[i] == on) return;
     draw_all();
     (on ? g_next.enable : g_next.disable)(what);
-    if (i < SWITCHES) { g_game.what[i] = what; g_game.on[i] = on; }
+    if (i < SWITCHES) { g_game.b.what[i] = what; g_game.b.on[i] = on; }
+    for (i = 0; i < SWITCHES && g_is.what[i] && g_is.what[i] != what;) i++;
+    if (i < SWITCHES) { g_is.what[i] = what; g_is.on[i] = on; }
+    else not_kept("too much is on or off");
 }
 static void enable(GLenum what) { turn(what, true); }
 static void disable(GLenum what) { turn(what, false); }
 // What counts for everything that is drawn after it
 #define BEFORE(args, names, call) \
     static void (*g_next_##call)args; \
-    static void before_##call args { draw_all(); g_next_##call names; }
+    static void before_##call args { draw_all(); not_kept(#call); g_next_##call names; }
 #define UNIFORM(args, names, call) \
     static void (*g_next_##call)args; \
-    static void before_##call args { if (where == -1) return; draw_all(); g_next_##call names; }
+    static void before_##call args { if (where == -1) return; draw_all(); not_kept(#call); g_next_##call names; }
 BEFORE((GLenum a), (a), glCullFace)
 BEFORE((GLenum a), (a), glFrontFace)
 BEFORE((GLbitfield a), (a), glClear)

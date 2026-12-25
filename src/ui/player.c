@@ -1,13 +1,14 @@
 // See player.h. The player itself and the letters come from ui/ui.bin (tools/ui/make_ui.py draws them), the other looks from files of their own
 // (tools/ui/make_looks.py); the list is drawn here.
 #include "player.h"
+#include "../android/bionic.h"
 #include <stdio.h>
 #include <string.h>
 
 static const uint32_t INK = RGB(24, 26, 40), WHITE = RGB(255, 255, 255);
 typedef struct { int x, y, w, h; } Area;
 typedef struct {
-    const char *name, *file;                     // file NULL: "player" in ui.bin
+    const char *name, *file;                     // without a "back" in it: "player" in ui.bin
     int x, y;                                    // where its picture is
     Area screen, foot;                           // foot: for the keys and the line of help
     int head, shown, radius;                     // the height of its title, 0: that is somewhere else; rows; the screen's corners
@@ -17,7 +18,7 @@ typedef struct {
     bool flow, window;                           // covers to flip through; a window with a dock
 } Look;
 static const Look g_looks[UI_LOOKS] = {
-    { "Player", NULL, 124, 0, { 162, 184, 477, 318 }, { 162, 462, 477, 40 }, 36, 5, 8, 738, 305, 77, 0, 0, 0,
+    { "Player", "icons.bin", 124, 0, { 162, 184, 477, 318 }, { 162, 462, 477, 40 }, 36, 5, 8, 738, 305, 77, 40, 0, 0,
       RGB(24, 26, 40), RGB(238, 246, 251), RGB(238, 246, 251), RGB(96, 112, 136), RGB(208, 222, 233), RGB(250, 252, 254), RGB(190, 208, 224), RGB(98, 178, 246), RGB(24, 104, 206), RGB(190, 208, 224), false, false },
     { "Donut player", "donut.bin", 40, 0, { 98, 104, 466, 336 }, { 98, 400, 466, 40 }, 40, 5, 20, 738, 268, 142, 40, 7, 16,
       RGB(24, 22, 38), RGB(255, 248, 234), RGB(255, 248, 234), RGB(122, 106, 84), RGB(240, 224, 192), RGB(255, 242, 214), RGB(255, 217, 160), RGB(255, 159, 206), RGB(240, 85, 156), RGB(244, 222, 182), false, false },
@@ -27,20 +28,43 @@ static const Look g_looks[UI_LOOKS] = {
       RGB(24, 22, 38), RGB(255, 248, 226), RGB(255, 237, 189), RGB(122, 106, 74), RGB(214, 190, 140), 0, 0, RGB(255, 150, 200), RGB(255, 112, 180), RGB(244, 222, 170), false, true },
 };
 static const Look *g = &g_looks[0];
-static char g_folder[80];
+static char g_folder[80], g_tiles_file[300];
+static uint8_t *g_tiles;                         // UiTiles and what comes after it; NULL: the drawn signs
 
 void player_files(const char *folder) { snprintf(g_folder, sizeof g_folder, "%s", folder); }
 const char *player_look_name(int look) { return look >= 0 && look < UI_LOOKS ? g_looks[look].name : ""; }
+void player_icons(const char *file) { snprintf(g_tiles_file, sizeof g_tiles_file, "%s", file); }
+static void read_tiles(bool wanted) {
+    if (g_tiles) heap_give(g_tiles);
+    g_tiles = NULL;
+    FILE *f = wanted && *g_tiles_file ? fopen(g_tiles_file, "rb") : NULL;
+    if (!f) return;
+    enum { SIZE = sizeof(UiTiles) + (UI_GAME_ICONS - 1) * UI_TILE_W * UI_TILE_H * 4 };
+    uint8_t *data = heap_take(SIZE);
+    const UiTiles *t = (const UiTiles *)(const void *)data;
+    if (data && fread(data, 1, SIZE, f) == SIZE && !memcmp(t->magic, UI_TILES_MAGIC, 8) && t->n == UI_GAME_ICONS - 1) g_tiles = data;
+    else if (data) heap_give(data);
+    fclose(f);
+}
+static const uint32_t *tile_of(int icon) {       // NULL: there is none
+    if (!g_tiles || icon <= UI_NO_ICON || icon >= UI_GAME_ICONS || !((const UiTiles *)(const void *)g_tiles)->there[icon - 1]) return NULL;
+    return (const uint32_t *)(const void *)(g_tiles + sizeof(UiTiles)) + (icon - 1) * UI_TILE_W * UI_TILE_H;
+}
+static int tile_w(void) { return g_tiles ? UI_TILE_W : g->tile; }
 static float g_flow;                             // which cover is in the middle just now
 static bool g_flows;
 bool player_look(int look) {
     char path[120];
-    const bool other = look > 0 && look < UI_LOOKS;
-    if (other) snprintf(path, sizeof path, "%s%s", g_folder, g_looks[look].file);
-    const bool ok = draw_look(other ? path : NULL);
-    g = &g_looks[other && ok ? look : 0];
     g_flows = false;
-    return ok || !other;
+    g = &g_looks[0];
+    if (look >= UI_LOOKS) look = 0;
+    read_tiles(!look);
+    if (look < 0) return draw_look(NULL);
+    snprintf(path, sizeof path, "%s%s", g_folder, g_looks[look].file);
+    if (draw_look(path)) { g = &g_looks[look]; return true; }
+    snprintf(path, sizeof path, "%s%s", g_folder, g_looks[0].file);
+    if (look) draw_look(path);
+    return !look;                                // (without its signs the first one is still a menu)
 }
 static bool is_flow(const UiView *v) { return g->flow && v->n && v->row[0].icon; }
 bool player_sideways(const UiView *v) { return is_flow(v); }
@@ -66,6 +90,7 @@ static void sign(const char *size, int icon, int x, int y) {                 // 
     draw_picture(&g_to, &s, x - s.w / 2, y - s.h / 2);
 }
 static int icon_of(const UiView *v) { const int k = v->n ? v->row[v->at].icon : 0; return k ? k : v->icon ? v->icon : UI_TOWN; }
+static int icon_in_dock(const UiView *v) { return v->main ? icon_of(v) : v->icon; }
 
 // ---- where things are --------------------------------------------------------------------------------------------------------
 static Area screen_of(const UiView *v) {         // (a window without a list has all its room for one thing)
@@ -85,7 +110,7 @@ static int key_w(void) { return (g->foot.w - 12) / UI_KEYS - 6; }
 enum { DOCK = 40, DOCK_BIG = 58, DOCK_FOOT = UI_H - 21 };
 static struct { int icon[UI_ROWS], n; } g_dock;
 static void learn_dock(const UiView *v) {
-    if (!v->n || !v->row[0].icon) return;
+    if (!v->n || !v->main) return;
     g_dock.n = v->n;
     for (int i = 0; i < v->n; i++) g_dock.icon[i] = v->row[i].icon;
 }
@@ -94,7 +119,7 @@ static int dock_x(int i, int at) {               // its middle
     const int gap = g_dock.n > 11 ? 5 : 9, all = (g_dock.n - 1) * (DOCK + gap) + DOCK_BIG;
     return (UI_W - all) / 2 + i * (DOCK + gap) + (i == at ? DOCK_BIG / 2 : i > at ? DOCK_BIG - DOCK + DOCK / 2 : DOCK / 2);
 }
-static bool has_dock(const UiView *v) { return g->window && v->n && (v->row[0].icon || v->icon); }
+static bool has_dock(const UiView *v) { return g->window && v->n && (v->main || v->icon); }
 
 // ---- sliders ---------------------------------------------------------------------------------------------------------------------
 enum { SLIDER = 126, SLIDER_VALUE = 62 };        // how wide: it, and the number behind it
@@ -113,19 +138,21 @@ static void list(const UiView *v) {
     const Area s = g->screen;
     const int first = first_shown(v), h = row_h(), bar = v->n > g->shown ? 12 : 0;
     int y = s.y + g->head;
-    const bool signs = g->tile && v->row[0].icon;
+    const bool signs = g->tile && (v->row[0].icon || (g_tiles && v->row[0].game_icon));
     for (int i = first; i < v->n && i < first + g->shown; i++, y += h) {
         const bool on = i == v->at;
         if (g->window && i % 2) box(s.x, y, s.w, h, 0, g->stripe, g->stripe);
         if (on) box(s.x + g->pick_in, y, s.w - 2 * g->pick_in - bar, h, g->pick_r, g->pick_top, g->pick_end);
         else if (!g->window) box(s.x + 12, y + h - 1, s.w - 24 - bar, 1, 0, g->line, g->line);
         if (on && g->window) { box(s.x, y, s.w - bar, 3, 0, INK, INK); box(s.x, y + h - 3, s.w - bar, 3, 0, INK, INK); }
-        const int right = s.x + s.w - bar - 30, left = s.x + 16 + (signs ? g->tile + 8 : 0), most = s.w - 130 - (left - s.x - 16);
+        const int right = s.x + s.w - bar - 30, left = s.x + 16 + (signs ? tile_w() + 8 : 0), most = s.w - 130 - (left - s.x - 16);
         int wide = draw_width(SMALL_TEXT, v->row[i].value);
         if (wide > most) wide = most;
         const int rest = right - 12 - left - draw_width(BIG_TEXT, v->row[i].text) - 6;                   // (the panel beside a window shows it whole)
         if (g->window && wide > rest) wide = rest < 60 ? 0 : rest;
-        if (signs) sign("tile", v->row[i].icon, s.x + 14 + g->tile / 2, y + h / 2);
+        const uint32_t *own = signs ? tile_of(v->row[i].game_icon ? v->row[i].game_icon : v->row[i].icon) : NULL;
+        if (own) draw_picture(&g_to, &(Sprite){ own, UI_TILE_W, UI_TILE_H }, s.x + 12, y + (h - UI_TILE_H) / 2);
+        else if (signs) sign("tile", v->row[i].icon, s.x + 14 + tile_w() / 2, y + h / 2);
         if (v->row[i].slider) { slider(slider_x(right), y + h / 2, v->row[i].slider - 1, on); wide = SLIDER_VALUE; text(SMALL_TEXT, right - draw_width(SMALL_TEXT, v->row[i].value), y, h, v->row[i].value, on ? (g->window ? INK : WHITE) : g->soft, wide); wide += SLIDER + 6; }
         else if (wide) text(SMALL_TEXT, right - wide, y, h, v->row[i].value, on ? (g->window ? INK : WHITE) : g->soft, wide);
         if (on && g->window) outlined(BIG_TEXT, left, y, h, v->row[i].text, right - wide - 12 - left);
@@ -203,13 +230,14 @@ static void window(const UiView *v) {
     const Sprite tray = draw_sprite("tray");
     draw_picture(&g_to, &tray, 140, 490);
     learn_dock(v);
-    const int at = dock_of(icon_of(v));
+    const int at = dock_of(icon_in_dock(v));
     for (int i = 0; i < g_dock.n; i++) if (i != at) sign("dock", g_dock.icon[i], dock_x(i, at), DOCK_FOOT - DOCK / 2);
     if (at >= 0) sign("dockbig", g_dock.icon[at], dock_x(at, at), DOCK_FOOT - DOCK_BIG / 2 - 5);
 }
 
 void player_draw(uint32_t *picture, const uint32_t *back, const UiView *v, int lower) {
-    const Sprite player = draw_sprite(g->file ? "back" : "player");
+    Sprite player = draw_sprite("back");
+    if (!player.pixels) player = draw_sprite("player");
     memcpy(picture, back, UI_W * UI_H * 4);
     g_flows = false;
     if (!player.pixels || lower >= UI_H) return;
@@ -258,7 +286,7 @@ int player_touched(const UiView *v, int x, int y) {
         if (is_flow(v) && (kx < -inner || kx > inner) && kx * kx > ky * ky) return kx < 0 ? UI_UP : UI_DOWN;
         return ky < -inner ? UI_UP : ky > inner ? UI_DOWN : UI_OK;
     }
-    if (has_dock(v) && v->row[0].icon && y >= DOCK_FOOT - DOCK_BIG)
+    if (has_dock(v) && v->main && y >= DOCK_FOOT - DOCK_BIG)
         for (int i = 0; i < v->n; i++) { const int d = x - dock_x(i, v->at); if (d >= -DOCK / 2 - 2 && d <= DOCK / 2 + 2) return i; }
     if (g->window && v->n && is_in(CHOOSE, x, y)) return UI_OK;
     if (is_in(g->foot, x, y)) {

@@ -1,0 +1,80 @@
+// How big the game's windows and buttons are.
+//
+// Until 0.4.3 the game was told of a smaller screen, and its picture was made larger: everything had to be made anew for that. But the game can do it by itself,
+// though it never does: the one who keeps its windows has a number for how large a window's measure is, 1 all the time. A window that opens is laid out
+// for a screen of that part of the real one, and then drawn so much larger. So with 0.75 the buttons are a third bigger, still at the edges, and drawn in all the
+// pixels the Vita has. The town isn't a window: it stays as it is.
+// It counts when a window opens. So the buttons around the town are put away and shown again, as the game does it when moving buildings begins and ends;
+// any other window has the new size when it opens the next time.
+#include "size.h"
+#include "../core/log.h"
+#include "../core/settings.h"
+#include "../platform/platform.h"
+#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+
+#define WINDOWS 0x1a459f4u                       // who keeps the windows: they are at 68 by their numbers, the measure at 740
+#define HUD 0x1a53d20u                           // who keeps the buttons around the town
+#define PUT_AWAY 0x11358e0u                      // void (hud)
+#define SHOW 0x1132608u                          // void (hud)
+#define NEW_KEEPER 0x117aef8u                    // the first of them: here the measure is set
+enum { WINDOW = 68, OPEN = 105, MEASURE = 740, OURS = 2, FRIENDS = 4 };      // OURS, FRIENDS: the buttons around the town at home, and at a friend's
+
+static const float g_factor[SIZES] = { 1, 1.17f, 4 / 3.0f, 1.5f, 1.7f };
+static uintptr_t g_base;
+static int g_want;
+
+int size_chosen(void) {
+    static const int8_t before[] = { 0, 2, 3 };  // (until 0.4.3 there were three, under another name)
+    const int old = settings_number("buttons", 1), n = settings_number("button-size", before[old < 0 || old > 2 ? 1 : old]);
+    return n < 0 || n >= SIZES ? 2 : n;
+}
+void size_choose(int size) { settings_set_number("button-size", size); }
+
+float size_factor(int size) { return g_factor[size < 0 || size >= SIZES ? 0 : size]; }
+static float *measure(void) {                    // NULL: there are no windows yet
+    char *keeper = g_base ? *(char **)(g_base + WINDOWS) : NULL;
+    return keeper ? (float *)(void *)(keeper + MEASURE) : NULL;
+}
+static int which(float m) {
+    int best = 0;
+    for (int i = 1; i < SIZES; i++) {
+        const float off = m * g_factor[i] - 1, than = m * g_factor[best] - 1;
+        if ((off < 0 ? -off : off) < (than < 0 ? -than : than)) best = i;
+    }
+    return best;
+}
+int size_now(void) { const float *m = measure(); return m ? which(*m) : -1; }
+float size_here(void) { const float *m = measure(); return m && *m > 0.1f ? 1 / *m : 1; }
+void size_want(int size) { g_want = size < 0 || size >= SIZES ? 0 : size; }
+
+static bool is_open(int window) {
+    const char *w = *(char **)(*(char **)(g_base + WINDOWS) + WINDOW + 4 * window);
+    return w && w[OPEN];
+}
+void size_frame(void) {
+    float *m = measure();
+    if (!m || which(*m) == g_want) return;
+    *m = 1 / g_factor[g_want];
+    void *hud = *(void **)(g_base + HUD);
+    const bool shown = hud && (is_open(OURS) || is_open(FRIENDS));
+    if (shown) {
+        ((void (*)(void *))(g_base + PUT_AWAY))(hud);
+        ((void (*)(void *))(g_base + SHOW))(hud);
+    }
+    LOGI("size", "the game's buttons are %d %% as big now%s", (int)(g_factor[g_want] * 100 + 0.5f), shown ? "" : ", when they are shown next");
+}
+
+void size_apply(const SoModule *m) {
+    static const struct { uint32_t at, code[4]; } known[] = {
+        { PUT_AWAY, { 0xe92d4c70u, 0xe28db010u, 0xe1a04000u, 0xe5900020u } }, { SHOW, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b04u } },
+        { NEW_KEEPER, { 0xe92d4830u, 0xe28db008u, 0xed2d8b04u, 0xf2808050u } } };
+    if (!m) return;
+    for (size_t i = 0; i < sizeof known / sizeof *known; i++)
+        if (memcmp((const void *)(m->base + known[i].at), known[i].code, sizeof known[i].code)) {
+            LOGW("patch", "the game's buttons keep their size: the library is not the one it was written for (%#x)", (unsigned)known[i].at);
+            return;
+        }
+    g_base = m->base;
+}
