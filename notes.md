@@ -2,17 +2,19 @@
 
 Download `tsto-vita.vpk` below. Nothing of the game is in the app: you bring your own files.
 
-Started on a real Vita: the biggest test town (8,700 buildings) opens in 79 seconds. The two fixes of 0.4.1 were checked on the PC test setup.
+0.4.5 was checked on the PC test setup and hasn't been tried on a real Vita yet. 0.4.4 ran a town of 8,700 buildings on a real Vita at 27 to 31 frames a second, and crashed in a save after 10 minutes. 0.4.5 is about that.
 
-New in 0.4.1:
-- The beams of noise that came from the mountains at the edge of a town are gone. They also made the game slow wherever they were.
-- Buildings appear sooner when you move the map.
+New in 0.4.5:
+- Two crashes in very big towns are fixed: one in a save after some minutes of play, one on the way to the friends' map and back.
+- Buildings appear in time when you move the map. The pictures of your town are put side by side in one file while you play. So the first session is still the slowest. The file takes 60 to 170 MB on the card.
+- Smoother: up to now quick and slow pictures came in turns, which looked like a stutter.
+- 60 frames a second where the town is empty enough for it. The fullest places of a very big town stay at 30.
 
-New since 0.3.8 as well:
-- A steady 30 frames a second in very big towns, where the Vita can hold it.
-- Turning, moving and putting down buildings no longer stops a very big town for seconds.
-- The app's page on the home screen shows the game's own title picture, made on your Vita from your own copy.
-
-Still to do: in a very big town, picking up a building can still stop the picture for a second or two.
+New since 0.4.1 as well:
+- The touch screen takes every tap.
+- No more freeze after you give jobs at a depot in a big town.
+- Roads, pavements and rivers can be laid with the D-pad.
+- Five sizes for the game's buttons, without a restart.
+- The buttons for EA's account no longer crash the game.
 
 All changes are in the [changelog](https://github.com/Thousandsum4452/tsto-vita/blob/main/CHANGELOG.md).
