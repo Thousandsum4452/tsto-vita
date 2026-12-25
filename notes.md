@@ -2,7 +2,7 @@
 
 Download `tsto-vita.vpk` below. Nothing of the game is in the app: you bring your own files.
 
-**Not tried on a real Vita yet. It was checked on the PC test setup, with the biggest test town (8,700 buildings).** The build before it, 0.4.5, ran on a real Vita for 34 minutes and then crashed after free donuts.
+**Tried on a real Vita, and it works well. The numbers below are from the PC test setup, with the biggest test town (8,700 buildings).** The build before it, 0.4.5, ran on a real Vita for 34 minutes and then crashed after free donuts.
 
 Fixed:
 - Taking free donuts in a very big town could crash the game, because the town was saved twice at once. The second save now waits for the first. This was the crash after 34 minutes in 0.4.5.
