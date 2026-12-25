@@ -211,12 +211,13 @@ You can change every button in **START > Controls**. The first row there, **Stic
 
 ## What's new
 
-**0.4.5** (25 December 2026). Not tried on a real Vita yet.
+**0.4.5** (25 December 2026). Tried on a real Vita in the biggest test town (8,700 buildings), for 34 minutes: 27 frames a second on average. Mostly 25 to 30, 15 to 20 in the busiest minutes, with short drops to 5 and a few stops of 1 to 3 seconds. Then it crashed in a save, because the memory was full. The town from the save before it stays on the card.
 
-- Two crashes in very big towns are fixed: one in a save after some minutes of play, one on the way to the friends' map and back.
+- The crash in a save of a very big town comes later now (after 34 minutes, it was 10), but it isn't gone yet. That is the next thing to fix.
+- A crash on the way to the friends' map and back is fixed. (Checked on the PC test setup.)
 - Buildings appear in time when you move the map. The pictures of your town are put side by side in one file while you play. So the first session is still the slowest. The file takes 60 to 170 MB on the card.
 - Smoother: up to now quick and slow pictures came in turns, which looked like a stutter.
-- 60 frames a second where the town is empty enough for it. The fullest places of a very big town stay at 30.
+- Very big towns run at 30 frames a second at best. Small and empty towns can be faster.
 
 New since 0.4.1 as well:
 
@@ -226,7 +227,7 @@ New since 0.4.1 as well:
 - Five sizes for the game's buttons, without a restart.
 - The buttons for EA's account no longer crash the game.
 
-Tried on a real Vita in a town of 8,700 buildings: 0.4.4 ran at 27 to 31 frames a second and crashed in a save after 10 minutes, which 0.4.5 should fix. 0.4.2 opened it in 75 seconds.
+The biggest test town opens in 76 seconds. Close with START > Save and close, so that nothing is lost.
 
 All changes are in the [changelog](CHANGELOG.md).
 

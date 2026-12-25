@@ -4,22 +4,25 @@
 
 ## Coming next
 
+- No more crash in a save of a very big town.
+- Fewer drops and stops in very big towns.
 - Picking up a building in a very big town without a stop.
 - Opening a very big town faster.
 - A way to skip time.
 
 ## 0.4.5 (25 December 2026)
 
-Checked on the PC test setup, with a town of 8,700 buildings. Not tried on a real Vita yet.
+Tried on a real Vita in the biggest test town (8,700 buildings), for 34 minutes: 27 frames a second on average. Mostly 25 to 30, 15 to 20 in the busiest minutes, with short drops to 5 and a few stops of 1 to 3 seconds. Then it crashed in a save, because the memory was full. The town from the save before it stays on the card.
 
-- Two crashes in very big towns are fixed: one in a save after some minutes of play, one on the way to the friends' map and back.
+- The crash in a save of a very big town comes later now (after 34 minutes, it was 10), but it isn't gone yet. That is the next thing to fix.
+- A crash on the way to the friends' map and back is fixed. (Checked on the PC test setup.)
 - Buildings appear in time when you move the map. The pictures of your town are put side by side in one file while you play. So the first session is still the slowest. The file takes 60 to 170 MB on the card.
 - Smoother: up to now quick and slow pictures came in turns, which looked like a stutter.
-- 60 frames a second where the town is empty enough for it. The fullest places of a very big town stay at 30.
+- Very big towns run at 30 frames a second at best. Small and empty towns can be faster.
 
 ## 0.4.4 (25 December 2026)
 
-Tried on a real Vita in the biggest test town, for 10 minutes: 27 to 31 frames a second, with small stutters. Then it crashed in a save. 0.4.5 fixes that.
+Tried on a real Vita in the biggest test town, for 10 minutes: 27 to 31 frames a second, with small stutters. Then it crashed in a save.
 
 - The game no longer freezes after you give jobs at a depot (metal, plastic, glass) in a big town.
 - The tool to select an area runs smoothly.
@@ -62,7 +65,7 @@ Still to do: in a very big town, picking up a building can still stop the pictur
 
 Tried on a real Vita in the biggest test town: 28 to 30 frames a second when the map stands still, and mostly 24 to 30 while it moves. It opens in 77 to 90 seconds. No crash.
 
-- A steady 30 frames a second where the Vita can hold it. Smaller towns still reach 60.
+- A steady 30 frames a second where the Vita can hold it. Smaller towns can be faster.
 - Turning, moving and putting down buildings no longer stops a very big town for seconds.
 - People and animated buildings are read ahead while the map moves, so the picture stops less.
 - The buttons in the corners show their sign: triangle for "build", circle for the open row of tasks.
