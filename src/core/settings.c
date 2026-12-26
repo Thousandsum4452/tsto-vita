@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "log.h"
+#include "safely.h"
 #include "../platform/platform.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,7 +18,7 @@ static void load(void) {                         // (settings are read and chang
     done = true;
     char path[300], line[128];
     path_of(path, sizeof path);
-    FILE *f = fopen(path, "r");
+    FILE *f = safely_read(path);
     while (f && g_n < MOST && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         char *eq = strchr(line, '=');
@@ -48,11 +49,12 @@ void settings_set(const char *name, const char *value) {
     snprintf(g_set[i].value, sizeof g_set[0].value, "%s", value);
     char path[300];
     path_of(path, sizeof path);
-    FILE *f = fopen(path, "w");
+    Safely s;
+    FILE *f = safely_begin(&s, path);
     if (!f) { LOGW("settings", "cannot write %s", path); return; }
     fprintf(f, "# TSTO Vita's settings (the START menu writes them)\n");
     for (i = 0; i < g_n; i++) fprintf(f, "%s=%s\n", g_set[i].name, g_set[i].value);
-    fclose(f);
+    if (!safely_end(&s)) LOGW("settings", "cannot write %s (memory card full?)", path);
 }
 void settings_set_number(const char *name, int value) {
     char v[16];

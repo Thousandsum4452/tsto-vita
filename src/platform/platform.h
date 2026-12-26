@@ -51,7 +51,7 @@ int plat_dirent_type(const void *dirent);
 uint32_t plat_thread_id(void);
 // Each thread says once what it is there for. The Vita gives a core to whoever is more urgent; threads that are equally urgent wait until the other one is
 // done. So the one that draws comes first, and a save of the town, seconds of work, can't stand in its way
-typedef enum { THREAD_DRAWS, THREAD_OF_THE_GAME, THREAD_HELPS } ThreadKind;
+typedef enum { THREAD_DRAWS, THREAD_HAND, THREAD_OF_THE_GAME, THREAD_HELPS } ThreadKind;
 void plat_thread_is(ThreadKind kind);
 void plat_random(void *buf, size_t n);    // unpredictable bytes
 bool plat_disk_space(const char *host_path, uint64_t *total, uint64_t *avail);

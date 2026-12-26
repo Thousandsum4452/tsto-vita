@@ -4,6 +4,7 @@
 #include "../game/donuts.h"
 #include "../game/events.h"
 #include "../game/size.h"
+#include "../game/tour.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -17,8 +18,8 @@ static const char *const g_sizes[SIZES] = { "normal", "bigger", "big", "very big
 static int look_set(void) { const int k = settings_number("menu-look", 0); return k < 0 || k >= UI_LOOKS ? 0 : k; }
 
 // What can be in a row of MAIN, CHEATS and VIDEO, with its sign. Before a town is open only those that make sense there
-enum { GO_ON, BACK, TO_CHEATS, TO_CONTROLS, TO_VIDEO, LOOK, OTHER_TOWN, CLOSE, GET_DONUTS, WHICH_EVENT, PICTURE, PERFORMANCE, SIZE, FPS, ITEMS };
-static const uint8_t g_signs[ITEMS] = { UI_GO_ON, UI_GO_ON, UI_CHEATS, UI_CONTROLS, UI_VIDEO, UI_LOOK, UI_TOWN, UI_CLOSE, UI_DONUT, UI_EVENT, UI_PICTURE, UI_GO_ON, UI_SIZE, UI_FPS };
+enum { GO_ON, BACK, TO_CHEATS, TO_CONTROLS, TO_VIDEO, LOOK, OTHER_TOWN, CLOSE, GET_DONUTS, WHICH_EVENT, PICTURE, PERFORMANCE, SIZE, FPS, TEST, ITEMS };
+static const uint8_t g_signs[ITEMS] = { UI_GO_ON, UI_GO_ON, UI_CHEATS, UI_CONTROLS, UI_VIDEO, UI_LOOK, UI_TOWN, UI_CLOSE, UI_DONUT, UI_EVENT, UI_PICTURE, UI_GO_ON, UI_SIZE, UI_FPS, UI_GO_ON };
 static bool g_before;                            // no town is open yet
 typedef enum { MAIN, CHEATS, VIDEO, WITH_ITEMS, EVENT = WITH_ITEMS, CONTROLS, STICKS, RESTART, PAGES } PageName;
 static uint8_t g_items[WITH_ITEMS][ITEMS];       // what is in which row
@@ -86,7 +87,7 @@ static void item(PageName p, int what, const char *text, const char *value) {
     UiView *v = &g_view[p];
     g_items[p][v->n] = (uint8_t)what;
     v->row[v->n].icon = g_signs[what];
-    v->row[v->n].game_icon = what == PERFORMANCE ? UI_SPEED : 0;
+    v->row[v->n].game_icon = what == PERFORMANCE || what == TEST ? UI_SPEED : 0;
     row(p, v->n++, text, value);
 }
 static void fill(void) {                         // the rows, as things are now
@@ -120,6 +121,7 @@ static void fill(void) {                         // the rows, as things are now
     item(VIDEO, PERFORMANCE, "Performance mode", settings_number("performance", 1) ? "on" : "off");
     item(VIDEO, SIZE, "The game's buttons", g_sizes[size_chosen()]);
     item(VIDEO, FPS, "Frame counter", settings_number("show-fps", 0) ? "on" : "off");
+    if (!g_before) item(VIDEO, TEST, "Speed test", *tour_result() ? tour_result() : "a minute");
     g_view[VIDEO].icon = UI_VIDEO;
     g_view[VIDEO].title = "Video";
     g_view[VIDEO].hint = later ? later : change;
@@ -228,6 +230,7 @@ static PauseAnswer press_item(unsigned in) {
     case WHICH_EVENT: g_page = EVENT; g_view[EVENT].at = events_chosen(); return PAUSE_STAYS;
     case GET_DONUTS: if (donuts_give(DONUTS)) g_donuts += DONUTS; return PAUSE_STAYS;
     case OTHER_TOWN: settings_set_number("ask-town", 1); return PAUSE_RESTARTS;
+    case TEST: tour_start(); return PAUSE_GOES_ON;
     case CLOSE: return PAUSE_CLOSES;
     default: break;
     }

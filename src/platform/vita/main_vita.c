@@ -56,7 +56,7 @@
 #include <sys/stat.h>
 #include <vitaGL.h>
 
-#define APP_VERSION "0.4.6 (alpha)"
+#define APP_VERSION "0.4.8 (alpha)"
 
 int _newlib_heap_size_user = HEAP_MB << 20;     // (how the memory is shared out: memory.h)
 // The game starts and draws on this thread (30 KB of stack are enough for it on the bench), and the Vita's shader compiler
@@ -353,16 +353,14 @@ static MenuAnswer run(void) {
 }
 
 // The game saves when it is paused (its own threads do the work). With a town in play that makes it send the town
-// to the built-in server: wait for that save (10 seconds at most), then a moment for the game to finish.
+// to the built-in server: that save is waited for (15 seconds at most), then a moment for the game to finish.
 static void save_and_close(bool restart) {
     LOGI("vita", restart ? "saving, then starting again" : "closing");
     watch_closing(town_in_play() ? "Saving your town..." : restart ? "Starting again..." : "Closing...");
-    unsigned saves = town_saves();
     gl_let_go();
     rf_give_way();                               // (the save of a big town needs memory four times its size)
-    game_pause();
-    for (int i = 0; town_in_play() && town_saves() == saves && i < 100; i++) plat_sleep_ms(100);
-    if (town_in_play()) LOGI("vita", town_saves() != saves ? "town saved" : "no town save came in 10 seconds");
+    const bool saved = game_save_and_pause();
+    if (town_in_play()) LOGI("vita", saved ? "town saved" : "no town save came in 15 seconds");
     plat_sleep_ms(1000);
     if (!sf_flush(10000)) LOGW("vita", "the game's own files are not all on the card yet");
     log_stack("in the whole run");

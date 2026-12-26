@@ -417,6 +417,13 @@ static int all_anew(Sorter *s) {
     g_last.n = n;
     return result;
 }
+// The first time all of them have to be put in, half a second on a Vita with 9,000. That was in the first selection up to 0.4.7; while the town opens nobody notices.
+void order_ready(void *sorter) {
+    enum { MANY = 2000 };
+    Sorter *s = sorter;
+    if (!s || !g_all_anew || g_last.n || count_of(&s->all) < MANY) return;
+    all_anew(s);
+}
 
 #define WORK_OUT 0x10b49e8u
 #define PUT_BEFORE 0x10141a0u

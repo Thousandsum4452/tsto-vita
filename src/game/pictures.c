@@ -24,7 +24,9 @@
 #include "pace.h"
 #include "../content/album.h"
 #include "../content/small.h"
+#include "../gfx/batch.h"
 #include "../android/bionic.h"
+#include "../core/hand.h"
 #include "../core/log.h"
 #include "../core/work.h"
 #include "../platform/platform.h"
@@ -149,6 +151,13 @@ static bool from_package(Files *files, const Name *name, uint8_t **data, uint32_
     return ok;
 }
 static Files *g_files;
+static void add_small(const Name *n, const uint8_t *data, uint32_t size) {     // (the thread that reads)
+    const PictureFile *p = (const PictureFile *)(const void *)data;
+    const uint64_t key = key_of(n);
+    if (small_is_full() || small_has(key) || is_moving(n) || size < sizeof *p) return;
+    const uint32_t points = (uint32_t)p->w * p->h, bytes = size - (uint32_t)sizeof *p;
+    if (bytes >= points * 2 && bytes < points * 3) small_add(key, (const uint16_t *)(const void *)p->pixels, p->w, p->h);      // (16 bits a point)
+}
 bool pictures_prepare(const void *name) {
     uint8_t *data = NULL;
     uint32_t size = 0;
@@ -159,8 +168,7 @@ bool pictures_prepare(const void *name) {
     const bool was_there = album_find(key) >= 0;
     if (was_there && (small_has(key) || small_is_full())) return false;
     const bool ok = (was_there && from_album(&n, &data, &size)) || from_package(g_files, &n, &data, &size);
-    const PictureFile *p = (const PictureFile *)(const void *)data;
-    if (ok && size - sizeof *p >= (uint32_t)p->w * p->h * 2u && size - sizeof *p < (uint32_t)p->w * p->h * 3u) small_add(key, (const uint16_t *)(const void *)p->pixels, p->w, p->h);
+    if (ok) add_small(&n, data, size);
     pthread_mutex_lock(&g_lock);
     give(data);
     pthread_mutex_unlock(&g_lock);
@@ -173,6 +181,28 @@ void pictures_when_idle(bool (*work)(void)) { g_idle = work; }
 enum { MISSED = 256 };
 static Name g_missed[MISSED];
 static unsigned g_missed_n, g_missed_done;       // (under the lock)
+// And those that were waited for and had no small one: parts of buildings that move, for the most part. Everybody knows only the main picture of a building beforehand (around.c), so up to
+// 0.4.6 a stage or a mill had its small one and what turns on it popped up. The next time there is one for each
+static Name g_no_small[MISSED];
+static unsigned g_no_small_n, g_no_small_done;   // (under the lock)
+static void wants_small(const Name *name) {
+    static uint32_t asked[256];                  // (the same one is missing in many frames)
+    const uint64_t key = key_of(name);
+    uint32_t *a = &asked[(uint32_t)(key ^ key >> 24) % 256];
+    if (*a == (uint32_t)(key >> 8) || small_is_full() || g_no_small_n - g_no_small_done == MISSED) return;
+    *a = (uint32_t)(key >> 8);
+    g_no_small[g_no_small_n++ % MISSED] = *name;
+    g_woken = true;
+}
+static bool make_missing_small(void) {
+    pthread_mutex_lock(&g_lock);
+    const bool is = g_no_small_done != g_no_small_n;
+    const Name name = g_no_small[g_no_small_done % MISSED];
+    g_no_small_done += is;
+    pthread_mutex_unlock(&g_lock);
+    if (is) pictures_prepare(&name);
+    return is;
+}
 static bool put_missed(void) {
     pthread_mutex_lock(&g_lock);
     const bool is = g_missed_done != g_missed_n;
@@ -201,7 +231,7 @@ static void *read_pictures(void *unused) {
             g_woken = false;
             if (may) {
                 pthread_mutex_unlock(&g_lock);
-                const bool more = put_missed() || album_put_pieces() || g_idle();
+                const bool more = put_missed() || make_missing_small() || album_put_pieces() || g_idle();
                 pthread_mutex_lock(&g_lock);
                 g_woken |= more;
             } else pthread_cond_wait(&g_work, &g_lock);
@@ -215,6 +245,8 @@ static void *read_pictures(void *unused) {
         uint8_t *data = NULL;
         uint32_t size = 0;
         const bool ok = from_album(&name, &data, &size) || from_package(files, &name, &data, &size);
+        // One that was wanted before it was here gets its small one at once: then nobody waits for it a second time, also when the game is never at rest
+        if (ok && __atomic_load_n(&p->needed, __ATOMIC_RELAXED)) add_small(&name, data, size);
         const uint32_t us = (uint32_t)(plat_us() - begun);
         pthread_mutex_lock(&g_lock);
         p->data = data;
@@ -286,14 +318,17 @@ static void clear_edge(const Pages *p, const Entry *e, int w, int h) {
     if (right <= 0 && low <= 0) return;
     const uint32_t need = (uint32_t)(w > e->w ? w : e->w) * (uint32_t)(h > e->h ? h : e->h) * 4;
     if (need > room) {
+        hand_wait();                             // (it may still copy from there)
         free(nothing);
         nothing = calloc(1, need);
         room = nothing ? need : 0;
         if (!nothing) return;
     }
     const int x = (int)(e->u * (float)e->page_w), y = (int)(e->v * (float)e->page_h);
+    batch_aside(true);                           // (after the picture that was there before, if that one is still on its way)
     if (right > 0) g_upload(0x0de1, 0, x + e->w, y, right, h > e->h ? h : e->h, 0x1908, p->type, nothing);
     if (low > 0 && e->w > 0) g_upload(0x0de1, 0, x, y + e->h, e->w, low, 0x1908, p->type, nothing);
+    batch_aside(false);
 }
 static unsigned g_filled[FILLED];                // in which frame a place got another picture the last time (one for some places together)
 static unsigned *filled_at(const Entry *e) { return &g_filled[((uint32_t)(uintptr_t)e >> 3) * 2654435761u >> 20]; }
@@ -304,7 +339,9 @@ static void load_now(Pages *p, const Name *name, uint32_t place, const Wanted *w
     const int w = e->w < p->w ? e->w : p->w, h = e->h < p->h ? e->h : p->h;
     const Decoded before = *g_decoded;
     g_given = data;
+    batch_aside(data != NULL);
     g_load(p, name, place, wanted);
+    batch_aside(false);
     g_given = NULL;
     if (data) *g_decoded = before;
     pages_got(name);
@@ -326,7 +363,16 @@ static bool read_later(Pages *p, const Name *name, uint32_t place, const Wanted 
     g_waiting++;
     return true;
 }
+// What it was copied from is given back by the other hand as well: it is the one that copies (gfx/batch.c)
+static void give_back(const void *args) {
+    pthread_mutex_lock(&g_lock);
+    give(*(uint8_t *const *)args);
+    pthread_mutex_unlock(&g_lock);
+}
+static void give_later(uint8_t *data) { if (data) hand_do(give_back, &data, sizeof data, 0); }
 static uint32_t g_upload_us;                     // so much of this frame went into giving pictures to the graphics
+enum { HAND_US = 14000 };                        // so much the other hand may have to do at a time
+static bool may_upload(uint32_t most_us) { return g_upload_us < most_us && hand_left_us() < HAND_US; }
 static void load_picture(Pages *p, const Picture *one) {
     const uint64_t begun = plat_us();
     const PictureFile *data = (const PictureFile *)(const void *)one->data;
@@ -339,9 +385,7 @@ static void load(Pages *p, const Name *name, uint32_t place, const Wanted *wante
         Picture now = { .state = THERE, .name = *name, .place = place, .wanted = *wanted };
         if (from_album(name, &now.data, &now.size)) {
             load_picture(p, &now);
-            pthread_mutex_lock(&g_lock);
-            give(now.data);
-            pthread_mutex_unlock(&g_lock);
+            give_later(now.data);
             g_count.at_once++;
             return;
         }
@@ -359,7 +403,7 @@ static void load(Pages *p, const Name *name, uint32_t place, const Wanted *wante
                 q->place = place;
                 q->wanted = *wanted;
                 g_early--;
-                if (q->state == THERE && (q->size <= SMALL || g_upload_us < UPLOAD_US)) { now = *q; memset(q, 0, sizeof *q); continue; }
+                if (q->state == THERE && (q->size <= SMALL || may_upload(UPLOAD_US))) { now = *q; memset(q, 0, sizeof *q); continue; }
                 g_waiting++;
                 later = true;
             } else if (q->of == p && (is_it || q->place == place)) forget(q);  // whatever was to go there isn't any more
@@ -368,8 +412,8 @@ static void load(Pages *p, const Name *name, uint32_t place, const Wanted *wante
         pthread_mutex_unlock(&g_lock);
         if (now.data) {
             load_picture(p, &now);
+            give_later(now.data);
             pthread_mutex_lock(&g_lock);
-            give(now.data);
             pthread_cond_signal(&g_work);
             pthread_mutex_unlock(&g_lock);
             return;
@@ -498,6 +542,11 @@ static void let_go(void *all) {                  // the game gives all its pages
     g_let_go(all);
 }
 
+typedef struct { uint64_t key; uint16_t *points; int w, h; } Large;
+static void make_large(const void *args) {
+    const Large *l = args;
+    if (!small_draw(l->key, l->points, l->w, l->h)) memset(l->points, 0, (size_t)l->w * (size_t)l->h * 2);
+}
 // What was to be drawn in the last frame and isn't there yet is shown as a small one, the nearest first (under the lock; true: one more may be)
 static bool show_small(void) {
     Picture *q = NULL;
@@ -511,12 +560,14 @@ static bool show_small(void) {
     // (After a jump all of the picture is new. Three long frames are part of the jump then; half a second of grass isn't)
     static unsigned frame, limit;
     if (frame != g_frame) { frame = g_frame; limit = n > MANY ? MANY_US : SMALL_US; }
-    if (!q || g_upload_us >= limit) return false;
+    if (!q || !may_upload(limit)) return false;
     q->shown = true;                             // (tried, at least)
     const Name name = q->name;
     const uint64_t key = key_of(&name);
     int w, h;
-    if (is_moving(&name) || !small_size(key, &w, &h) || w > q->of->w || h > q->of->h) { q->needed = q->shown = false; return true; }
+    const bool moves = is_moving(&name), is = !moves && small_size(key, &w, &h);
+    if (!moves && !is) wants_small(&name);
+    if (!is || w > q->of->w || h > q->of->h) { q->needed = q->shown = false; return true; }
     Pages *of = q->of;
     const uint32_t place = q->place, size = (uint32_t)(sizeof(PictureFile) + (size_t)w * (size_t)h * 2);
     const Wanted wanted = q->wanted;
@@ -527,13 +578,15 @@ static bool show_small(void) {
         const uint64_t begun = plat_us();
         PictureFile *p = (PictureFile *)(void *)data;
         *p = (PictureFile){ .w = (uint16_t)w, .h = (uint16_t)h };
-        ok = small_draw(key, (uint16_t *)(void *)p->pixels, w, h);
-        if (ok) load_now(of, &name, place, &wanted, p);
+        const Large l = { key, (uint16_t *)(void *)p->pixels, w, h };
+        hand_do(make_large, &l, sizeof l, (uint32_t)(w * h) * 2);            // (before it is copied from there: one after the other)
+        load_now(of, &name, place, &wanted, p);
+        ok = true;
         g_upload_us += (uint32_t)(plat_us() - begun);
-        g_smalls += ok;
+        g_smalls++;
     }
+    give_later(data);
     pthread_mutex_lock(&g_lock);
-    give(data);
     for (int i = 0; i < MOST && !ok; i++) if (g_picture[i].of == of && g_picture[i].place == place) g_picture[i].needed = g_picture[i].shown = false;
     return true;
 }
@@ -545,7 +598,7 @@ void pictures_new_frame(void) {
     if (!g_waiting && !g_early) return;
     pthread_mutex_lock(&g_lock);
     for (int i = 0; i < MOST && show_small(); i++) { }
-    while (g_upload_us < UPLOAD_US) {
+    while (may_upload(UPLOAD_US)) {
         Picture *q = NULL;                       // the nearest of those that are there
         for (int i = 0; i < MOST; i++) {
             Picture *k = &g_picture[i];
@@ -559,8 +612,8 @@ void pictures_new_frame(void) {
         g_waiting--;
         pthread_mutex_unlock(&g_lock);
         load_picture(one.of, &one);
+        give_later(one.data);
         pthread_mutex_lock(&g_lock);
-        give(one.data);
     }
     pthread_cond_signal(&g_work);
     pthread_mutex_unlock(&g_lock);

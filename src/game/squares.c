@@ -24,28 +24,64 @@ typedef struct {
 _Static_assert(offsetof(Map, size) == 144 && offsetof(Map, blocks) == 168, "the game's layout");
 
 // ---- the marks of a map ----------------------------------------------------------------------------------------------------
-enum { MAPS = 24, MOST = 4096, TRUST = 30 };     // more marks than MOST: the game's own way. TRUST: after so many frames they are looked for anew in any case
-typedef struct { const Map *map; Square **blocks; uint32_t change, frame; int n, room; At *at; } Marks;
+// Which blocks have marks at all is known for each map. When a mark comes or goes only its own block is looked at, so a map of 1,500 blocks isn't gone through again for each step of
+// the finger. (Up to 0.4.6 it was, eleven times in every picture while an area was drawn: a fifth of all the work then.)
+enum { MAPS = 24, MOST = 4096, TRUST = 120, BLOCKS = 4096 };                 // more marks than MOST: the game's own way. TRUST: after so many frames they are looked for anew in any case
+typedef struct { const Map *map; Square **blocks; uint32_t change, frame, used[BLOCKS / 32]; int n, room, all; bool listed; At *at; } Marks;
 static Marks g_marks[MAPS];
 static uint32_t g_change = 1, g_frame;           // counts whenever a mark comes or goes and nobody knows on which map
 static const Map *g_on;                          // the map the game marks a line on just now
 void squares_new_frame(void) { g_frame++; }
+static bool is_used(const Square *s) {
+    unsigned any = 0;
+    for (int k = 0; k < A_BLOCK; k++) any |= s[k].flags;
+    return any & USED;
+}
+// The map and the block of a square. The next one is mostly in the same block, or on the same map
+static bool block_of(const Square *s, Marks **of, int *block) {
+    static int last_map, last_block;
+    for (int round = 0; round < 1 + MAPS; round++) {
+        Marks *m = &g_marks[round ? round - 1 : last_map];
+        if (!m->map || m->change != g_change || m->blocks != m->map->blocks || m->all > BLOCKS) continue;
+        for (int i = round ? 0 : last_block, end = round ? m->all : last_block + 1; i < end && i < m->all; i++)
+            if ((uintptr_t)s - (uintptr_t)m->blocks[i] < BLOCK_BYTES && m->blocks[i]) { *of = m; *block = i; last_map = (int)(m - g_marks); last_block = i; return true; }
+        if (round) continue;
+        for (int i = 0; i < m->all; i++) if ((uintptr_t)s - (uintptr_t)m->blocks[i] < BLOCK_BYTES && m->blocks[i]) { *of = m; *block = i; last_block = i; return true; }
+    }
+    return false;
+}
 static void changed(const Map *map) {
     still_not();
     if (!map) { g_change++; return; }
     for (int i = 0; i < MAPS; i++) if (g_marks[i].map == map) g_marks[i].map = NULL;
 }
 
-static bool look(Marks *m) {
-    const int wide = m->map->size[0], all = wide * m->map->size[1];
-    m->n = 0;
-    for (int i = 0; i < all; i++) {
-        Square *s = m->map->blocks[i];
+static void changed_at(const Square *s) {        // a mark of this square came or went
+    Marks *m;
+    int i;
+    if (!block_of(s, &m, &i)) { changed(g_on); return; }
+    still_not();
+    const Square *b = m->blocks[i];
+    if (is_used(b)) m->used[i / 32] |= 1u << i % 32; else m->used[i / 32] &= ~(1u << i % 32);
+    m->listed = false;
+}
+static void find_used(Marks *m) {                // all blocks
+    memset(m->used, 0, sizeof m->used);
+    m->all = m->map->size[0] * m->map->size[1];
+    for (int i = 0; i < m->all && i < BLOCKS; i++) {
+        const Square *s = m->map->blocks[i];
         if (!s) continue;
         __builtin_prefetch(s + 8);
-        unsigned any = 0;
-        for (int k = 0; k < A_BLOCK; k++) any |= s[k].flags;
-        if (!(any & USED)) continue;
+        if (is_used(s)) m->used[i / 32] |= 1u << i % 32;
+    }
+}
+static bool look(Marks *m) {
+    const int wide = m->map->size[0], all = m->all;
+    m->n = 0;
+    for (int i = 0; i < all; i++) {
+        if (all <= BLOCKS && !m->used[i / 32]) { i |= 31; continue; }
+        Square *s = m->map->blocks[i];
+        if (!s || !(all <= BLOCKS ? m->used[i / 32] >> i % 32 & 1 : is_used(s))) continue;
         for (int k = 0; k < A_BLOCK; k++) {
             if (!(s[k].flags & USED)) continue;
             if (m->n == m->room) {
@@ -66,12 +102,19 @@ static const Marks *marks_of(const Map *map) {   // NULL: too many, or no memory
     while (i < MAPS && g_marks[i].map != map) i++;
     if (i == MAPS) i = (int)(next++ % MAPS);
     Marks *m = &g_marks[i];
-    if (m->map == map && m->blocks == map->blocks && m->change == g_change && g_frame - m->frame < TRUST) return m;
+    const bool known = m->map == map && m->blocks == map->blocks && m->change == g_change && g_frame - m->frame < TRUST + (uint32_t)i;      // (not all in the same frame)
+    if (known && m->listed) return m;
     m->map = map;
-    if (!map->size || !map->blocks || !look(m)) { m->map = NULL; return NULL; }
-    m->blocks = map->blocks;
-    m->change = g_change;
-    m->frame = g_frame + (uint32_t)i % 8;        // (not all in the same frame)
+    m->listed = false;
+    if (!map->size || !map->blocks) { m->map = NULL; return NULL; }
+    if (!known) {
+        find_used(m);
+        m->blocks = map->blocks;
+        m->change = g_change;
+        m->frame = g_frame;
+    }
+    if (!look(m)) return NULL;
+    m->listed = true;
     return m;
 }
 
@@ -167,24 +210,27 @@ void squares_end(const void *layer) {
 static void set(Square *s, int kind, int on) {
     const uint16_t bit = kind == 1 ? ONE : kind == 2 ? OTHER : 0, was = s->flags;
     s->flags = on ? was | bit : was & (uint16_t)~bit;
-    if (s->flags != was) changed(g_on);
+    if (s->flags != was) changed_at(s);
 }
 static void make(Square *s, int kind) {
     const uint16_t was = s->flags;
     s->flags = (was & (uint16_t)~MARKS) | (kind == 1 ? ONE : kind == 2 ? OTHER : 0);
-    if (s->flags != was) changed(g_on);
+    if (s->flags != was) changed_at(s);
 }
 static void take(Square *s) {
-    if (s->flags & MARKS) changed(g_on);
+    const uint16_t was = s->flags;
     s->flags &= (uint16_t)~MARKS;
+    if (was & MARKS) changed_at(s);
 }
 static void take_all(Square *s) {                // and its sides
-    if (s->flags & USED) changed(g_on);
+    const uint16_t was = s->flags;
     s->flags &= (uint16_t)~(MARKS | 15);
+    if (was & USED) changed_at(s);
 }
 static void sides(Square *s, uint16_t now) {     // (of a marked one it is known already)
-    if (!(s->flags & MARKS) && !(s->flags & SIDES) != !(now & SIDES)) changed(g_on);
+    const uint16_t was = s->flags;
     s->flags = now;
+    if (!(was & MARKS) && !(was & SIDES) != !(now & SIDES)) changed_at(s);
 }
 static void set_sides(Square *s, int all) { sides(s, (uint16_t)((s->flags & ~SIDES) | all)); }
 static void set_side(Square *s, int which, int on) { sides(s, (uint16_t)(on ? s->flags | which : s->flags & ~which)); }

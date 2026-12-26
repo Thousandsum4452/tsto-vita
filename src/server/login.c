@@ -19,6 +19,7 @@
 #include "login.h"
 #include "towns.h"
 #include "../core/log.h"
+#include "../core/safely.h"
 #include "../platform/platform.h"
 #include <pthread.h>
 #include <stdint.h>
@@ -44,11 +45,12 @@ static void random_digits(char *out, size_t n) {
 static void account_save(void) {
     char path[512];
     account_path(path, sizeof path);
-    FILE *f = fopen(path, "w");
+    Safely s;
+    FILE *f = safely_begin(&s, path);
     if (!f) { LOGW("login", "cannot write %s", path); return; }
     fprintf(f, "# The player's account on this memory card (made by the built-in server at the first login).\n");
     fprintf(f, "user_id=%s\npersona_id=%s\nname=%s\n", g_acct.user_id, g_acct.persona_id, g_acct.name);
-    fclose(f);
+    if (!safely_end(&s)) LOGW("login", "cannot write %s (memory card full?)", path);
 }
 
 static void account_load_locked(void) {
@@ -56,7 +58,7 @@ static void account_load_locked(void) {
     g_loaded = true;
     char path[512], line[160];
     account_path(path, sizeof path);
-    FILE *f = fopen(path, "r");
+    FILE *f = safely_read(path);
     bool made = !f;
     if (!f) { towns_file(path, sizeof path, "account.txt"); f = fopen(path, "r"); }
     if (f) {

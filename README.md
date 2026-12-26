@@ -204,33 +204,37 @@ You can change every button in **START > Controls**. The first row there, **Stic
 
 - **Cheats**: 1000 free donuts each time, and the event. Follow the calendar, choose an event yourself, or none. The game wants a town of level 15 for events.
 - **Controls**: which button does what, the sticks, and whether you play with the D-pad or with touch.
-- **Video**: a sharper or lighter picture, five sizes for the game's buttons, a frame counter, and performance mode. That is on from the start: in very big towns the picture goes first, and people and animations take bigger steps.
+- **Video**: a sharper or lighter picture, five sizes for the game's buttons, a frame counter, a speed test, and performance mode. That is on from the start: in very big towns the picture goes first, and people and animations take bigger steps.
 - **Menu look**: four styles for the menus.
 
 ![The four menu styles](docs/pictures/four-looks.png)
 
 ## What's new
 
-**0.4.6** (25 December 2026). Tried on a real Vita, and it works well. The numbers below are from the PC test setup, with the biggest test town (8,700 buildings).
+**0.4.8** (26 December 2026). Tried on a real Vita. Some bugs were found and are being fixed now, so keep a backup of your towns. The numbers below are from the PC test setup, with very big towns.
 
 Fixed:
 
-- Taking free donuts in a very big town could crash the game, because the town was saved twice at once. The second save now waits for the first. This was the crash after 34 minutes in 0.4.5.
-- Far shorter stops while a very big town is saved. Moving the map during six saves gave 11 long stops before (3.7 seconds together), and 2 now (half a second together).
-- The picture no longer stands still after donuts.
-- A very big town no longer gets slower the longer you play.
-- People no longer disappear for a moment.
-- Collecting money in many places at once no longer costs half of the frames.
-- The scratch ticket is right at every size of the game's buttons.
-- The edit mode no longer opens by itself without its buttons.
+- What you did last is no longer lost when you close the app while it is still saving.
+- Donuts and settings can't be damaged any more when the battery runs out during a save.
+- No more strip of another picture at the edge of a building, and no building that stays blurred.
+- A damaged file on the memory card is noticed and made again.
+- There is always room left on the memory card for your saves.
 
-New:
+Faster:
 
-- You see a slightly blurred building until the real picture is there, instead of bare grass. These small pictures take about 5 MB on the card.
-- The scratch ticket works with buttons: hold cross and it scratches by itself, or choose where with a stick or the D-pad.
-- The button hints are as big as the game's buttons, and stand beside the pictures instead of on them.
+- Coming home from the friends' map to a very big town: 16 seconds, it was 53. From the second trip on. It takes about 40 MB more on the card for the biggest town.
+- Selecting an area for the first time starts without a pause.
+- Buildings also appear in time when you play more than one very big town. Their pictures may take up to 320 MB on the card now, it was 160.
 
-The build before it, **0.4.5**, ran on a real Vita in the biggest test town for 34 minutes: 27 frames a second on average, mostly 25 to 30, with short drops to 5 and a few stops of 1 to 3 seconds. Then it crashed after free donuts. 0.4.6 is made to fix that crash and those stops.
+New since 0.4.6 as well (from 0.4.7):
+
+- Buildings no longer come late again after you have already seen them.
+- More buildings show a slightly blurred picture until the real one is there. In your first session there are only a few: they are made while you play.
+- The map moves more smoothly in very big towns, because a second core of the Vita helps with drawing. It looks the same.
+- A very big town opens faster: 43 seconds, it was 68. This starts at the second start after an update, or the third after a new installation.
+- Drawing an area with the selection tool is about three times as fast. When you let the area go, there is still a stop of one to two seconds in the biggest town.
+- A speed test: START > Video > Speed test. The camera moves over your town for a minute and shows the frames a second. Any button stops it.
 
 Close with START > Save and close, so that nothing is lost.
 

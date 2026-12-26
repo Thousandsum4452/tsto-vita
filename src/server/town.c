@@ -31,6 +31,7 @@
 #include "pb.h"
 #include "towns.h"
 #include "../core/log.h"
+#include "../core/safely.h"
 #include "../core/settings.h"
 #include "../content/packages.h"
 #include "../platform/platform.h"
@@ -236,7 +237,7 @@ static void donuts_load_locked(Donuts *d) {
     memset(d, 0, sizeof *d);
     char path[512], line[128];
     towns_file(path, sizeof path, "donuts.txt");
-    FILE *f = fopen(path, "r");
+    FILE *f = safely_read(path);
     if (f) {
         while (fgets(line, sizeof line, f)) {
             long long v;
@@ -254,12 +255,13 @@ static void donuts_load_locked(Donuts *d) {
 static void donuts_save_locked(const Donuts *d) {
     char path[512];
     towns_file(path, sizeof path, "donuts.txt");
-    FILE *f = fopen(path, "w");
+    Safely s;
+    FILE *f = safely_begin(&s, path);
     if (!f) { LOGE("town", "cannot write %s", path); return; }
     fprintf(f, "# The player's donuts, kept by the built-in server (changes come from the game).\n");
     fprintf(f, "balance=%lld\nawarded=%lld\npurchased=%lld\ncreated=%lld\nupdated=%lld\n", d->balance, d->awarded,
             d->purchased, d->created, d->updated);
-    fclose(f);
+    if (!safely_end(&s)) LOGE("town", "cannot write %s (memory card full?)", path);
 }
 
 static void currency_message(PbOut *o, const Donuts *d) {

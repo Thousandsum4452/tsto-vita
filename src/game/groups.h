@@ -19,7 +19,7 @@ typedef struct {
     void **it, ***blocks;                        // all, one group after the other, and where each block of 64 is
     Group *row;                                  // a table; n 0: an empty row
     int *group_of;
-    int room, rows;
+    int room, rows, idle;                        // idle: so many frames nobody asked
 } Groups;
 typedef uintptr_t (*KeyOf)(void *it);
 

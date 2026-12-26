@@ -173,7 +173,7 @@ bool small_size(uint64_t name, int *w, int *h) {
     if (o) { *w = o->w; *h = o->h; }
     return o != NULL;
 }
-bool small_draw(uint64_t name, uint16_t *points, int w, int h) {             // (only the frame draws)
+bool small_draw(uint64_t name, uint16_t *points, int w, int h) {             // (from one thread at a time)
     static uint16_t small[MOST_BYTES / 2];
     static uint8_t packed[MOST_BYTES];
     const One *o = look_up(name);

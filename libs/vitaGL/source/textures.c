@@ -2729,6 +2729,20 @@ void *vglGetTexDataPointer(GLenum target) {
 	}
 }
 
+// TSTO: where the texture that is bound lies and how it is laid out, when it is plain rows of 16 bits (4 each for red, green, blue, alpha); else NULL.
+// For copying a picture into a part that isn't drawn yet from another thread
+void *vglTextureRows(int *w, int *h, int *step) {
+	texture *tex = &texture_slots[texture_units[server_texture_unit].tex_id[0]];
+	if (tex->status != TEX_VALID || vglGetTexFormat(&tex->gxm_tex) != SCE_GXM_TEXTURE_FORMAT_U4U4U4U4_RGBA)
+		return NULL;
+	uint32_t tw, th;
+	vglGetTexSizes(&tex->gxm_tex, &tw, &th);
+	*w = tw;
+	*h = th;
+	*step = VGL_ALIGN(tw, 8) * 2;
+	return tex->data;
+}
+
 void *vglGetTexPaletteDataPointer(GLenum target) {
 	// Aliasing texture unit for cleaner code
 	texture_unit *tex_unit = &texture_units[server_texture_unit];

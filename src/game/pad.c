@@ -24,6 +24,7 @@
 #include "size.h"
 #include "spots.h"
 #include "touch.h"
+#include "tour.h"
 #include "../android/bionic.h"
 #include "../core/log.h"
 #include "../platform/platform.h"
@@ -706,6 +707,25 @@ static bool use_edit_cross(unsigned pressed, unsigned held, uint64_t ms) {
     return true;
 }
 
+// The speed test moves the map (tour.c)
+static bool fly(float seconds) {
+    TourStep s;
+    const Camera *c = camera();
+    Lie l;
+    if (!c || !tour_frame(g_w, &s)) return false;
+    g_map.x = s.x;
+    g_map.y = s.y;
+    if (s.to_place && lie_of_map(&l)) {
+        float x, y;
+        on_screen(&l, &(Ground){ s.place_x, 0, s.place_z }, &x, &y);
+        g_map.x = (x - (float)g_w / 2) * fminf(seconds * 4, 1);
+        g_map.y = (y - (float)g_h / 2) * fminf(seconds * 4, 1);
+    }
+    const float wanted = s.far ? c->zoom_least : fminf(fmaxf(0.75f, c->zoom_least), c->zoom_most);             // 0.75: as a town opens
+    g_map.closer = powf(wanted / c->zoom, fminf(seconds * 4, 1));
+    if (fabsf(g_map.closer - 1) < 0.001f) g_map.closer = 1;
+    return true;
+}
 static bool uses(PadUse u, unsigned buttons) { return (pad_use_places(u) & (int)g_pad.place) && (buttons & 1u << pad_button(u)); }
 
 void pad_frame(const PadState *all) {
@@ -739,6 +759,7 @@ void pad_frame(const PadState *all) {
     const float lx = stick_push(WAY_MAP, now->left_x), ly = stick_push(WAY_MAP, now->left_y);
     float rx = stick_push(WAY_POINTER, now->right_x), ry = stick_push(WAY_POINTER, now->right_y);
     const bool used = (now->held & ~(1u << PAD_START | select)) || at_release || lx || ly || rx || ry;
+    if (tour_on()) { if (used || where() != TOWN) tour_stop(); else if (fly(seconds)) { saves_busy(); return; } }
     if (used) saves_busy();
     if (!g_pad.on && !used && !pad_cross_wanted() && ms - learned < 500) return;
 
@@ -960,6 +981,11 @@ PadView pad_view(void) {
     enum { SHOWN_MS = 5000, TIPS_MS = 6000 };
     PadView v = { .what = VIEW_NOTHING, .size = size_here() };
     if (!g_base || game_stage() != GAME_IN_TOWN) return v;
+    if (tour_says()) {
+        v.in_window = v.at_top = true;
+        v.tips[v.tip_count++] = tour_on() ? (PadTip){ PAD_CIRCLE, tour_says() } : (PadTip){ PAD_START, tour_says() };
+        return v;
+    }
     if (pad_cross_wanted() && (g_pad.place == EDIT || g_pad.place == HOLDING)) signs_of_edit(&v);
     if (g_cross && !hud_tasks_open()) {
         const HudBox b = hud_box(CELL_UP);

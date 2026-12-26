@@ -7,6 +7,7 @@
 #include "../../android/readfile.h"
 #include "../../content/album.h"
 #include "../../content/packages.h"
+#include "../../core/hand.h"
 #include "../../core/log.h"
 #include "../../core/pause.h"
 #include "../../core/settings.h"
@@ -37,7 +38,7 @@ enum {
     PAUSE_MS = 400,                              // in the town: from here on the log says where the game is
     QUIET_MS = 2000,                             // this long without a long frame: the work is done
     TELL_MS = 10000,                             // a long frame gets a line in the log this often
-    CLOSE_MS = 30000,                            // closing may take this long; then the app is ended all the same
+    CLOSE_MS = 45000,                            // closing may take this long; then the app is ended all the same
 };
 
 static volatile uint64_t g_frame_at;             // when the current frame began
@@ -158,8 +159,8 @@ static void tell(uint64_t busy) {
     unsigned opened = bionic_file_opens(last, sizeof last);
     CardTime c = rf_card_time();
     LOGI("busy", "one frame has taken %u s so far; %u files opened since the start, the last: %s; heap %u MB; the card so far: "
-         "%u look-ups %u ms, %u reads %u ms (%u MB), %u MB were ready", (unsigned)(busy / 1000), opened, last, heap_mb(),
-         c.opens, c.open_ms, c.reads, c.read_ms, c.read_kb >> 10, c.ready_kb >> 10);
+         "%u look-ups %u ms, %u reads %u ms (%u MB), %u MB were ready, %u MB read ahead", (unsigned)(busy / 1000), opened, last, heap_mb(),
+         c.opens, c.open_ms, c.reads, c.read_ms, c.read_kb >> 10, c.ready_kb >> 10, c.ahead_kb >> 10);
 }
 
 static void report(unsigned ms) {
@@ -182,6 +183,8 @@ static void report(unsigned ms) {
     const unsigned frames = d.frames ? d.frames : 1;
     LOGI("town", "its turn: in every %u. frame now, %u times, %.1f ms each, drawing %.1f ms, and %.1f ms when it is shown again as it was (%u times; not %u times as the map had moved too far, %u as something had changed, %u as it was not kept%s%s), each picture for %u of the screen's; a frame: %u drawings, %u of them outside, %u calls for the graphics, %u corners (no room for %u; not whole %u; copies %u KB); pictures: the thread read %u in %u ms, the game %u; not there yet when they were to be drawn: %u in %u frames, a small one instead %u times",
          t.every, t.turns, t.turns ? (double)t.ms / t.turns : 0.0, (double)t.draws, (double)t.again, again.used, again.moved, again.changed, again.not_kept, again.not_kept ? ": " : "", again.not_kept ? again.why : "", t.screens, d.drawings / frames, d.left_out / frames, (d.calls + d.drawings - d.joined - d.left_out) / frames, d.corners / frames, d.too_many, d.broken, d.copied_kb, r.read, r.ms, r.at_once, r.missing, r.frames, r.small);
+    const HandCount hand = hand_count();
+    LOGI("hand", "the other hand did %u things in %u ms; the frame had to wait for it %u ms in all", hand.done, hand.busy_ms, hand.waited_ms);
     char tight[160];
     pages_tell(tight, sizeof tight);
     if (*tight) LOGI("pages", "wanted: %s", tight);

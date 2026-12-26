@@ -84,7 +84,7 @@ int32_t plat_utc_offset_s(void) {
 
 void plat_thread_is(ThreadKind kind) {
     // A smaller number is more urgent. What isn't here has the usual 160: the sound, which comes before the game's own threads
-    static const int urgent[] = { [THREAD_DRAWS] = 140, [THREAD_OF_THE_GAME] = 165, [THREAD_HELPS] = 170 };
+    static const int urgent[] = { [THREAD_DRAWS] = 140, [THREAD_HAND] = 150, [THREAD_OF_THE_GAME] = 165, [THREAD_HELPS] = 170 };
     const SceUID me = sceKernelGetThreadId();
     sceKernelChangeThreadPriority(me, urgent[kind]);
     // Each may run on any of the three cores. (0.3.9 to 0.4.5: only the one that draws had the first. A save of the town and the sounds kept the other two busy for a second or two, and

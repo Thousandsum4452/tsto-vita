@@ -22,11 +22,13 @@
 size_t bionic_block_size(void *p);              // of a block that the game asked for (heap.c)
 // For big blocks of our own: from the heap, or lent by the graphics when it is full. NULL: neither has any
 void *heap_take(size_t n);
+void *heap_take_spare(size_t n);                 // NULL unless the heap has plenty: for what is only good to have
 void *heap_take_to_keep(size_t n);               // the same for what stays: it leaves the rooms for the saves alone
 void heap_give(void *p);
 bool heap_is_full(void);                         // it was, once: big blocks are lent since then
 typedef struct { unsigned pages_kb, empty_kb, in_use_kb; } HeapPages;
 HeapPages heap_pages(void);                      // the pages of the small blocks: all, those with nothing in them, and what is in use in the others
+extern void (*bionic_game_log)(const char *line);                            // sees what the game writes to Android's log (any thread)
 int heap_rooms_in_use(void);                     // more than 0: a save is being made or written
 void heap_keep_room(size_t n);                    // for blocks of up to n bytes, as one save of a big town needs them (heap.c)
 
@@ -61,6 +63,9 @@ typedef struct {
     // In play, pieces of 16 KB that the thread that draws had to wait for: once more from where they lie together (content/album.c), and to be put there
     bool (*piece)(int id, uint32_t number, void *to, size_t n);
     void (*piece_was_read)(int id, uint32_t number, const void *data, size_t n);
+    bool (*in_one_go)(void);                     // a whole town is read just now: no pieces, they are for reading here and there
+    size_t (*ahead)(int id, uint32_t at, void *to, size_t n);                // was it read ahead? How much there was; 0: it comes from its package
+    void (*came)(int id, uint32_t at, const void *data, size_t n, size_t asked);         // it came from its package
 } KnownFiles;
 extern KnownFiles g_known_files;                 // all set, or all NULL (bionic_common.c)
 void bionic_file_changed(const char *host);

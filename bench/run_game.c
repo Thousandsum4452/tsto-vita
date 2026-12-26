@@ -99,6 +99,7 @@ static char *read_text(const char *path) {
 #ifndef REAL_GL                                   // without graphics nothing is joined and nothing kept (src/gfx/batch.c)
 #include "../src/gfx/batch.h"
 void batch_keep(bool on) { (void)on; }
+void batch_aside(bool on) { (void)on; }
 bool batch_is_kept(void) { return false; }
 const char *batch_why_not_kept(void) { return "no graphics"; }
 void batch_show_again(const float to[16]) { (void)to; }
@@ -300,14 +301,12 @@ int main(int argc, char **argv) {
             printf("receiveFile test: returned\n");
         }
     }
-    const unsigned saves = town_saves();             // (as save_and_close() in main_vita.c)
 #ifdef REAL_GL
     gl_let_go();
 #endif
     rf_give_way();
-    game_pause();
-    for (int i = 0; game_stage() == GAME_IN_TOWN && town_saves() == saves && i < 100; i++) plat_sleep_ms(100);
-    LOGI("bench", town_saves() != saves ? "closing: town saved" : "closing: no town save came");
+    const bool saved = game_save_and_pause();        // (as save_and_close() in main_vita.c)
+    LOGI("bench", saved ? "closing: town saved" : "closing: no town save came");
     log_close();
     printf("bench run done\n");
     return 0;

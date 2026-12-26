@@ -181,7 +181,7 @@ static void more_slots(void) {
     // Beside the heap, as long as nobody needs that. Once the heap has been full, what the processor reads fast is the game's: a page is only read when one of its pictures
     // is wanted, but how everybody moves is in every turn of the town. (Up to 0.4.5 the pages had 15 MB of it, and the game's own things were in the slow memory.)
     uint8_t *data = heap_is_full() && g_slots >= FEWEST ? spare_take_slow(size) : spare_take_fast(size, 16);
-    if (!data && (g_slots < FEWEST || !heap_is_full())) data = heap_take_to_keep(size);
+    if (!data) data = g_slots < FEWEST || !heap_is_full() ? heap_take_to_keep(size) : heap_take_spare(size);
     if (!data) return;
     for (int i = 0; i < AT_ONCE; i++) g_slot[g_slots++] = (Slot){ data + i * ALBUM_PAGE, -1 };
 }
@@ -259,9 +259,16 @@ bool album_read(int i, void *to) {
     return ok;
 }
 
+static void no_more_when_full(void) {
+    uint64_t total = 0, left = 0;
+    if (plat_disk_space(plat_data_dir(), &total, &left) && left < (uint64_t)CARD_MB << 20) g_full = true;
+}
+
 // ---- new ones ----------------------------------------------------------------------------------------------------------------------
 static void write_page(void) {
+    enum { LOOK_EVERY = 64 };                    // pages: 8 MB
     if (g_new.slot < 0 || !g_new.used) return;
+    if (g_pages % LOOK_EVERY == LOOK_EVERY - 1) no_more_when_full();
     pthread_mutex_lock(&g_slots_lock);
     uint8_t *data = g_slot[g_new.slot].data;
     memset(data + g_new.used, 0, ALBUM_PAGE - g_new.used);
@@ -365,11 +372,10 @@ bool album_put_pieces(void) {
 void album_start(uint32_t content) {
     if (g_on) return;
     const uint64_t begun = plat_us();
-    uint64_t total = 0, left = 0;
     for (int i = 0; i < SLOTS; i++) g_slot[i].page = -1;
     g_on = load(content) || begin(content);
     if (!g_on) { LOGW("album", "no file for the town's pictures: they come from their packages, one by one"); return; }
-    if (plat_disk_space(plat_data_dir(), &total, &left) && left < (uint64_t)CARD_MB << 20) g_full = true;
+    no_more_when_full();
     spare_when_empty(give_way);
     LOGI("album", "%d pictures are side by side in %d pages (looked up in %u ms)%s", g_pictures, g_pages, (unsigned)((plat_us() - begun) / 1000), g_full ? "; no more are added: the memory card is nearly full" : "");
 }

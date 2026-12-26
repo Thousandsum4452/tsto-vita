@@ -266,6 +266,7 @@ static int log_level_from_android(int prio) {
 // and errors ("Too Many Download Retries", ErrorState ... in the PC port's logs), which is what a report needs.
 // After 20000 of them the verbose and debug ones stop, so a long session cannot fill the memory card.
 static int g_game_lines;
+void (*bionic_game_log)(const char *line);
 static int bx_android_log_vprint(int prio, const char *tag, const char *fmt, va_list ap) {
     char buf[1024];
     FIX(fmt);
@@ -278,6 +279,7 @@ static int bx_android_log_vprint(int prio, const char *tag, const char *fmt, va_
         level = LOG_INFO;
     }
     log_write(level, tag ? tag : "game", "%.400s", buf);
+    if (bionic_game_log) bionic_game_log(buf);
     return n;
 }
 static int bx_android_log_print(int prio, const char *tag, const char *fmt, ...) {

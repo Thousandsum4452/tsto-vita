@@ -70,7 +70,7 @@ bool groups_only(Groups *g, const Places *all, uint32_t changes, KeyOf key_of, u
         g->first_key != key_of(first) || g->last_key != key_of(last)) {
         g->filled = false;
         if (!fill(g, all, key_of)) return false;
-        *g = (Groups){ g->asked, true, all->begin.at, all->end.at, first, last, key_of(first), key_of(last), changes, g->it, g->blocks, g->row, g->group_of, g->room, g->rows };
+        *g = (Groups){ g->asked, true, all->begin.at, all->end.at, first, last, key_of(first), key_of(last), changes, g->it, g->blocks, g->row, g->group_of, g->room, g->rows, 0 };
     }
     const Group *one = group_of(g, key);
     for (int i = 0; i < 2; i++) {
@@ -80,4 +80,14 @@ bool groups_only(Groups *g, const Places *all, uint32_t changes, KeyOf key_of, u
     return true;
 }
 
-void groups_new_frame(Groups *g) { g->asked = 0; g->filled = false; }
+// (They take half a megabyte in a big town: when nobody asked for a few seconds it is given back)
+void groups_new_frame(Groups *g) {
+    enum { A_WHILE = 150 };
+    g->idle = g->asked ? 0 : g->idle + 1;
+    if (g->room && g->idle > A_WHILE) {
+        free(g->it); free(g->blocks); free(g->row); free(g->group_of);
+        memset(g, 0, sizeof *g);
+    }
+    g->asked = 0;
+    g->filled = false;
+}

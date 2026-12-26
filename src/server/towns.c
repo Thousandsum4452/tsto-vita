@@ -193,7 +193,7 @@ bool towns_copy(const char *from, char *name, size_t n) {
 
 bool towns_delete(const char *name) {
     char path[400];
-    for (int i = 0; i < FILES; i++) { path_of(path, sizeof path, name, g_files[i]); remove(path); }
+    for (int i = 0; i < FILES; i++) { path_of(path, sizeof path, name, g_files[i]); remove(path); strncat(path, ".new", sizeof path - strlen(path) - 1); remove(path); }
     path_of(path, sizeof path, name, "");
     if (!strcmp(name, g_chosen)) g_chosen[0] = 0;
     if (!strcmp(name, settings_get("town-in-game", ""))) settings_set("town-in-game", "");      // (a new one may get the same name)

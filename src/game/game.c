@@ -57,6 +57,7 @@
 #include "../jni/java_side.h"
 #include "../loader/so_loader.h"
 #include "../platform/platform.h"
+#include "../content/in_order.h"
 #include "../server/town.h"
 #include "../server/towns.h"
 #include <stdio.h>
@@ -213,8 +214,10 @@ static bool call(const char *cls, const char *name, const char *sig, ...) {
 //   then ScorpioJNI_Instance.onResume(true): LifecycleStart(true), LifecycleResume(true)
 //   every frame after that: OGLESRender
 static void stage_from_log(const char *line);
+static void saving_from_log(const char *line);
 bool game_start(void) {
     java_game_log = stage_from_log;
+    bionic_game_log = saving_from_log;
     java_first_volumes(g_setup.init_meta);
     int w = g_setup.width, h = g_setup.height;
     jni_push_frame();
@@ -261,12 +264,18 @@ void game_settings(const char *when) {
 }
 static volatile GameStage g_stage;
 GameStage game_stage(void) { return g_stage; }
+static int g_saving;                             // saves that are under way
+static void saving_from_log(const char *line) {
+    if (!strncmp(line, "Server save on thread!", 22)) __atomic_add_fetch(&g_saving, 1, __ATOMIC_RELAXED);
+    else if (!strncmp(line, "Server save Done!", 17) && __atomic_load_n(&g_saving, __ATOMIC_RELAXED) > 0) __atomic_sub_fetch(&g_saving, 1, __ATOMIC_RELAXED);
+}
 static void stage_from_log(const char *line) {   // "... SetNextState <GameState_InGame> from <GameState>"
     const char *p = strstr(line, "SetNextState <");
     if (!p) return;
     p += 14;
     if (!strncmp(p, "LoadingState>", 13)) { album_rest(true); rf_give_way(); }                              // (home from the friends' map the whole town is loaded once more)
-    else if (!strncmp(p, "GameState_InGame>", 17)) album_rest(false);
+    else if (!strncmp(p, "GameState_InGame>", 17)) { album_rest(false); if (town_saves()) in_order_loaded(); }
+    else if (!strncmp(p, "LoadGameTaskList>", 17) && town_saves()) in_order_home();
     if (!strncmp(p, "FrontEndState_TapToContinue>", 28)) g_stage = GAME_TITLE;
     else if (!strncmp(p, "LoadGameTaskList>", 17)) g_stage = GAME_LOADS;
     else if (!strncmp(p, "GameState_InGame>", 17)) g_stage = GAME_IN_TOWN;
@@ -379,5 +388,19 @@ void game_pause(void) {
     jni_call_static(SCORPIO, "LifecycleApplicationPause", "()V", NULL);
     java_nimble_lifecycle("suspend");
     jni_pop_frame();
+}
+
+// Before the app closes: the game saves when it is paused (its own threads do the work) and sends the town to the built-in server.
+// When a save was still under way, up to 0.4.7 the end of that one was taken for the end of the last one, and the app could close while the last one was being written: what was done
+// since the one before was lost then. So first the old one is waited for, then the last one until the game has its answer as well.
+bool game_save_and_pause(void) {
+    enum { STEP_MS = 50, WAIT_MS = 10000, LAST_MS = 15000 };
+    for (int ms = 0; ms < WAIT_MS && __atomic_load_n(&g_saving, __ATOMIC_RELAXED); ms += STEP_MS) plat_sleep_ms(STEP_MS);
+    saves_closing();
+    const unsigned saves = town_saves();
+    game_pause();
+    if (!town_in_play()) return true;
+    for (int ms = 0; ms < LAST_MS && (town_saves() == saves || __atomic_load_n(&g_saving, __ATOMIC_RELAXED)); ms += STEP_MS) plat_sleep_ms(STEP_MS);
+    return town_saves() != saves;
 }
 

@@ -47,7 +47,7 @@ static uintptr_t g_base;
 // ---- a text file in memory --------------------------------------------------------------------------------------------
 typedef struct { uint32_t name, count, first, end; uint8_t length; } Section;       // places in the file
 typedef struct { uint32_t at, size, packed; uint8_t *data; } Block;                  // at: place in the file. packed 0: it isn't
-typedef struct { uint32_t crc, size; uint8_t *data; Section *sections; int n; Block *blocks; int nblocks; uint8_t *names; } TextFile;        // data or blocks, names
+typedef struct { uint32_t crc, size; uint8_t *data; Section *sections; int n; Block *blocks; int nblocks; uint8_t *names; int users; } TextFile;        // data or blocks, names; users: so many read in it just now
 enum { MOST_FILES = 24 };
 static TextFile g_files[MOST_FILES];
 static int g_nfiles;
@@ -86,8 +86,11 @@ static bool list_sections(TextFile *t) {
     return true;
 }
 
-// Instead of its data: blocks, each packed, and the names of the sections. The places in the file stay as they are
-static void pack_text(TextFile *t) {
+// Instead of its data: blocks, each packed, and the names of the sections. The places in the file stay as they are.
+// A thread of its own does it, 2 s on a Vita; until it is done the texts are read as they were
+static void *pack_text(void *file) {
+    TextFile *t = file;
+    plat_thread_is(THREAD_HELPS);
     enum { BLOCK = 64 << 10 };
     const uint64_t t0 = plat_ms();
     size_t letters = 0, kept = 0, most = 0;
@@ -110,7 +113,9 @@ static void pack_text(TextFile *t) {
         kept += takes;
     }
     free(room);
-    if (!ok) { for (int i = 0; b && i < n; i++) free(b[i].data); free(b); free(names); return; }
+    if (!ok) { for (int i = 0; b && i < n; i++) free(b[i].data); free(b); free(names); return NULL; }
+    pthread_mutex_lock(&g_lock);
+    while (t->users) { pthread_mutex_unlock(&g_lock); plat_sleep_ms(1); pthread_mutex_lock(&g_lock); }
     uint32_t to = 0;
     for (int i = 0; i < t->n; i++) { memcpy(names + to, t->data + t->sections[i].name, t->sections[i].length); t->sections[i].name = to; to += t->sections[i].length; }
     free(t->data);
@@ -118,7 +123,18 @@ static void pack_text(TextFile *t) {
     t->blocks = b;
     t->nblocks = n;
     t->names = names;
+    pthread_mutex_unlock(&g_lock);
     LOGI("text", "%u KB of texts packed to %u KB in %u ms: memory is short in a big town", (unsigned)(t->size >> 10), (unsigned)(kept >> 10), (unsigned)(plat_ms() - t0));
+    return NULL;
+}
+static void pack_beside(TextFile *t) {
+    pthread_t thread;
+    pthread_attr_t a;
+    pthread_attr_init(&a);
+    pthread_attr_setstacksize(&a, 32 << 10);
+    pthread_attr_setdetachstate(&a, PTHREAD_CREATE_DETACHED);
+    if (pthread_create(&thread, &a, pack_text, t)) LOGW("text", "no thread to pack the texts: they stay as they are");
+    pthread_attr_destroy(&a);
 }
 // The texts of a section, up to where they start; NULL: no memory. *own: to be freed
 static const uint8_t *texts_of(const TextFile *t, const Section *s, uint8_t **own) {
@@ -157,7 +173,7 @@ static TextFile *text_file(PackedFile *f) {
     }
     LOGI("text", "a text file of %u KB with %d sections, from \"%.*s\" on, unpacked in %u ms", (unsigned)(size >> 10), t->n,
          t->sections[0].length, (const char *)t->data + t->sections[0].name, (unsigned)(plat_ms() - t0));
-    if (size > (4u << 20) && town_is_big()) pack_text(t);
+    if (size > (4u << 20) && town_is_big()) pack_beside(t);
     return t;
 }
 
@@ -181,19 +197,7 @@ static uint32_t small_at_end(SmallFile *f) { return f->at >= f->size; }
 static void small_seek(SmallFile *f, uint32_t to) { f->at = to; }
 static uint32_t small_other(void) { LOGW("text", "the game asks a text file for something unknown"); return 0; }
 
-static void *find_text(void *pool, PackedFile *file, const GameString *section, const GameString *key, int what) {
-    static uintptr_t functions[DO_COUNT];
-    pthread_mutex_lock(&g_lock);
-    if (!functions[0]) {
-        for (int i = 0; i < DO_COUNT; i++) functions[i] = (uintptr_t)small_other;
-        functions[DO_READ] = (uintptr_t)small_read;
-        functions[DO_AT_END] = (uintptr_t)small_at_end;
-        functions[DO_SEEK] = (uintptr_t)small_seek;
-    }
-    const TextFile *t = text_file(file);
-    pthread_mutex_unlock(&g_lock);                // (a file stays once it is there)
-    if (!t) return g_find(pool, file, section, key, what);
-
+static void *find_in(const TextFile *t, void *pool, const GameString *section, const GameString *key, int what, uintptr_t *functions) {
     const Section *s = NULL;
     size_t n = length_of(section);
     for (int i = 0; i < t->n && !s; i++)
@@ -224,6 +228,25 @@ static void *find_text(void *pool, PackedFile *file, const GameString *section, 
     small.size = small.part[0].size + small.part[1].size;
     void *found = g_find(pool, &small, section, key, what);
     heap_give(own);
+    return found;
+}
+static void *find_text(void *pool, PackedFile *file, const GameString *section, const GameString *key, int what) {
+    static uintptr_t functions[DO_COUNT];
+    pthread_mutex_lock(&g_lock);
+    if (!functions[0]) {
+        for (int i = 0; i < DO_COUNT; i++) functions[i] = (uintptr_t)small_other;
+        functions[DO_READ] = (uintptr_t)small_read;
+        functions[DO_AT_END] = (uintptr_t)small_at_end;
+        functions[DO_SEEK] = (uintptr_t)small_seek;
+    }
+    TextFile *t = text_file(file);
+    if (t) t->users++;                           // (a file stays once it is there, but it may be packed)
+    pthread_mutex_unlock(&g_lock);
+    if (!t) return g_find(pool, file, section, key, what);
+    void *found = find_in(t, pool, section, key, what, functions);
+    pthread_mutex_lock(&g_lock);
+    t->users--;
+    pthread_mutex_unlock(&g_lock);
     return found;
 }
 

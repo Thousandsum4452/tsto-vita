@@ -7,6 +7,10 @@ void batch_end_frame(void);                      // all that waits is drawn now.
 typedef struct { unsigned frames, drawings, joined, left_out, calls, too_many, broken, corners, copied_kb; } BatchCount;     // corners: of all joined ones. too_many: no room for what is drawn. broken: its corners aren't all in its buffer. copied_kb: what is in the game's buffers, once more
 BatchCount batch_count(void);                    // since the last time it was asked
 
+// Between (true) and (false) whole pictures that the game puts into a page are copied by the other hand (core/hand.h). What they are copied from has to stay until it is done:
+// give it back with hand_do() as well
+void batch_aside(bool on);
+
 // For showing a part of the picture once more, from somewhere else (game/still.c). What is drawn between batch_keep(true) and (false) is remembered,
 // also what lies up to EDGE outside the picture (1: exactly the picture)
 #define BATCH_EDGE 1.2f

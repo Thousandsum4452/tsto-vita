@@ -24,6 +24,9 @@ check bionic                                                                    
 check content src/server/content.c                                               # finding content on the card
 check packages $CONTENT "$OUT/deflate.o"                                                 # unpacking it, the next start, repairs
 check server src/server/login.c src/server/town.c src/server/towns.c src/server/pb.c src/server/http.c $CONTENT "$OUT/deflate.o"   # login and town
+check hand                                                                       # the second hand of the thread that draws
+check safely                                                                     # donuts, settings: never half a file
+check in_order src/content/in_order.c                                                # what a loading reads, read ahead in the next one
 check touch src/game/touch.c                                                    # from the touch screen to the game
 check ui $(ls src/ui/*.c) src/game/buttons.c src/game/size.c src/server/towns.c src/server/pb.c    # what the menus do and how they are drawn, the buttons
 check sound src/audio/sound_memory.c                                              # the sound library's own memory

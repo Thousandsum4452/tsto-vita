@@ -143,6 +143,7 @@ static void *beside(size_t n, size_t align) {
     if (!p && heap_has(n)) p = memalign(align, n);
     return p ? p : spare_take(n, align);
 }
+void *heap_take_spare(size_t n) { return heap_has(n) ? malloc(n) : NULL; }
 static void *no_room(size_t n, size_t align) {   // align 0: malloc's
     void *p = g_full && n >= BIG ? beside(n, align ? align : 16) : NULL;
     if (!p) p = align ? memalign(align, n) : malloc(n);

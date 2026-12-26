@@ -41,7 +41,7 @@ static Window g_windows[WINDOWS];
 static uint32_t g_window_clock;
 static pthread_mutex_t g_windows_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static struct { uint32_t opens, reads, open_us, read_us, read_bytes_kb, ready_bytes; } g_card;
+static struct { uint32_t opens, reads, open_us, read_us, read_bytes_kb, ready_bytes, ahead_bytes; } g_card;
 #define COUNT(what, n) __atomic_add_fetch(&g_card.what, (uint32_t)(n), __ATOMIC_RELAXED)
 
 static ReadFile *rf(const FILE *f) { return (ReadFile *)(uintptr_t)f; }
@@ -220,6 +220,8 @@ static size_t read_card(int h, const char *path, uint32_t at, uint8_t *dst, size
     return got;
 }
 static size_t from_package(int id, const char *path, uint32_t at, uint8_t *dst, size_t n, bool *error) {
+    const size_t had = g_known_files.ahead ? g_known_files.ahead(id, at, dst, n) : 0;
+    if (had) { COUNT(ahead_bytes, had); return had; }
     const int h = package_open(id, path);
     if (h < 0) {
         if (g_known_files.open_failed) g_known_files.open_failed(path);
@@ -228,6 +230,7 @@ static size_t from_package(int id, const char *path, uint32_t at, uint8_t *dst, 
     }
     const size_t got = read_card(h, path, at, dst, n, error);
     package_done(id, h);
+    if (g_known_files.came) g_known_files.came(id, at, dst, got, n);
     return got;
 }
 // n bytes from the card, or fewer at the end of the file or after an error
@@ -368,6 +371,7 @@ static void keep_piece(int id, uint32_t number, const uint8_t *data, uint32_t si
 // (While one thread waits for the card, the others find what is there: the lock is only held to copy)
 static bool from_pieces(int id, const char *path, uint32_t whole, uint32_t at, uint8_t *dst, size_t n) {
     if (!g_in_play || id < 0 || id >= PACKAGES || !path || n > 16 * PIECE || !n || at >= whole || n > whole - at) return false;
+    if (g_known_files.in_one_go && g_known_files.in_one_go()) return false;  // (a whole town is loaded: as in the first loading then)
     const uint32_t last = (at + (uint32_t)n - 1) / PIECE, end = (whole - 1) / PIECE;
     bool ok = !g_changes[id];
     for (uint32_t p = at / PIECE; ok && p <= last; ) {
@@ -479,5 +483,5 @@ void rf_clear(FILE *f) { rf(f)->eof = rf(f)->error = false; }
 
 CardTime rf_card_time(void) {
     return (CardTime){ .opens = g_card.opens, .reads = g_card.reads, .open_ms = g_card.open_us / 1000, .read_ms = g_card.read_us / 1000,
-                       .read_kb = g_card.read_bytes_kb, .ready_kb = g_card.ready_bytes >> 10 };
+                       .read_kb = g_card.read_bytes_kb, .ready_kb = g_card.ready_bytes >> 10, .ahead_kb = g_card.ahead_bytes >> 10 };
 }

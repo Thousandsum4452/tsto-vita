@@ -326,7 +326,7 @@ static void turn_each(Land *l, uint32_t seconds) {
 // While the map moves the circle of those near is a little ahead of it: by as much as it moves in AHEAD_S, and so far that what is in the picture stays inside.
 // So a building begins to load earlier, and those that come are nearer than those that go. (The middle is the game's own; it gets it back.)
 #define AHEAD_S 0.5f
-#define INSIDE 0.53f                             // from the middle to a corner, and a little more
+#define HALF_SEEN 0.53f                              // from the middle to a corner, and a little more
 void faraway_turn(void *land, uint32_t seconds) {
     Land *l = land;
     static float x, z, fast_x, fast_z;           // where it was, and how fast it moves
@@ -341,11 +341,12 @@ void faraway_turn(void *land, uint32_t seconds) {
         z = was_z;
     }
     float ahead_x = fast_x * AHEAD_S, ahead_z = fast_z * AHEAD_S;
-    const float far = sqrtf(square(ahead_x) + square(ahead_z)), most = whole * (REACH - INSIDE);
+    const float far = sqrtf(square(ahead_x) + square(ahead_z)), most = whole * (REACH - HALF_SEEN);
     if (far > most) { ahead_x *= most / far; ahead_z *= most / far; }
     const float to_x = was_x + ahead_x, to_z = was_z + ahead_z;
     middle[0] = to_x;
     middle[1] = to_z;
+    if (pace_turn() == 1) order_ready(l->all);
     turn_each(l, seconds);
     if (is_same(l)) around_new_turn();
     if (!(middle[0] < to_x || middle[0] > to_x)) middle[0] = was_x;           // (unless somebody moved the map in the meantime)
@@ -439,6 +440,39 @@ static const struct { uint32_t at, code[6]; } g_places[] = {
 };
 uintptr_t g_town_goes_on, g_town_stops;           // read by patches.S
 extern void town_buildings(void);
+// ---- which ones are in this part of the town? ------------------------------------------------------------------------------------
+// With every step of the finger that draws an area, the game asks each building of the town for its corners, 8,700 times something that lies far off in memory. Where they stand is here,
+// side by side. Those that stand well away from the area are left out, and the game looks at the rest itself: it is given a list with only them.
+enum { A_BLOCK = 64, SOME_BLOCKS = 32, FIRST_OF = 9, END_OF = 10 };         // FIRST_OF, END_OF: functions of the list, where it begins and ends
+#define WELL_AWAY 1500.0f                        // more than twice as long as the longest building
+typedef struct { Building **at, **first, **last, ***block; } Where;
+static struct { Building *b[SOME_BLOCKS * A_BLOCK + 1], **block[SOME_BLOCKS + 1]; int n; } g_some;
+static Where some(int i) { Building ***block = &g_some.block[i / A_BLOCK]; return (Where){ *block + i % A_BLOCK, *block, *block + A_BLOCK, block }; }
+static void some_first(Where *out, const void *list) { (void)list; *out = some(0); }
+static void some_end(Where *out, const void *list) { (void)list; *out = some(g_some.n); }
+static int (*g_inside)(const Land *l, const float *box, void *out);
+static int inside(const Land *l, const float *box, void *out) {              // box: x, y, z from, and to
+    static const uintptr_t *functions[1];
+    static uintptr_t table[END_OF + 1];
+    static Land only;
+    if (!is_same(l)) return g_inside(l, box, out);
+    const float x = fminf(box[0], box[3]) - WELL_AWAY, x2 = fmaxf(box[0], box[3]) + WELL_AWAY, z = fminf(box[2], box[5]) - WELL_AWAY, z2 = fmaxf(box[2], box[5]) + WELL_AWAY;
+    g_some.n = 0;
+    for (int i = 0; i < g_all.n; i++) {
+        const Stand *s = &g_all.now.stand[i];
+        if (s->x < x || s->x > x2 || s->z < z || s->z > z2) continue;
+        if (g_some.n == SOME_BLOCKS * A_BLOCK) return g_inside(l, box, out);
+        g_some.b[g_some.n++] = g_all.now.b[i];
+    }
+    for (int i = 0; i <= SOME_BLOCKS; i++) g_some.block[i] = g_some.b + i * A_BLOCK;
+    table[FIRST_OF] = (uintptr_t)some_first;
+    table[END_OF] = (uintptr_t)some_end;
+    functions[0] = table;
+    only.all = (Sorter *)(void *)functions;
+    return g_inside(&only, box, out);
+}
+
+#define IN_AN_AREA 0xffea10u
 void faraway_apply(const SoModule *m) {
     if (!m) return;
     for (size_t i = 0; i < sizeof g_places / sizeof *g_places; i++)
@@ -459,6 +493,8 @@ void faraway_apply(const SoModule *m) {
     g_town_goes_on = m->base + AFTER;
     g_town_stops = m->base + STOP;
     so_hook_arm(m->base + LOOP, (void *)town_buildings);
+    static const uint32_t code[4] = { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd02cu, 0xe1a0a001u };
+    if (!memcmp((const void *)(m->base + IN_AN_AREA), code, sizeof code)) g_inside = (int (*)(const Land *, const float *, void *))so_hook_keep(m->base + IN_AN_AREA, (void *)inside);
     pace_can_halve();
     LOGI("patch", "buildings far away get their turn now and then");
 }

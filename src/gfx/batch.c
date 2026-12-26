@@ -18,6 +18,7 @@
 // read there. So for small ones there is a copy (`copy_of`).
 #include "batch.h"
 #include "../android/bionic.h"
+#include "../core/hand.h"
 #include "../core/log.h"
 #include "../core/work.h"
 #include "../loader/symbols.h"
@@ -77,6 +78,7 @@ static struct {
 
 extern void *vglBufferPointer(GLuint buffer, int *size);  // (added to vitaGL, with the next)
 extern void **vglBufferUser(GLuint buffer);
+extern void *vglTextureRows(int *w, int *h, int *step);
 
 // ---- a copy of what is in small buffers ----------------------------------------------------------------------------------------
 // (made when a buffer is drawn from for the first time: most never are)
@@ -281,6 +283,7 @@ void batch_end_frame(void) {
     g_game.b.from = g_game.b.to = 0;
     memset(g_game.b.what, 0, sizeof g_game.b.what);
     g_count.frames++;
+    hand_wait();
 }
 BatchCount batch_count(void) {
     BatchCount c = g_count;
@@ -526,6 +529,7 @@ static void delete_program(GLuint id) {
 }
 static void delete_textures(GLsizei n, const GLuint *ids) {
     draw_all();
+    hand_wait();
     for (int i = 0; i < g_kept.n; i++) for (GLsizei k = 0; k < n; k++) if (g_kept.drawn[i].texture == ids[k]) { not_kept("a picture is gone"); forget_kept(); i = g_kept.n; break; }
     g_next.delete_textures(n, ids);
 }
@@ -542,11 +546,32 @@ static void delete_buffers(GLsizei n, const GLuint *ids) {
 static void tex_image(GLenum target, GLint level, GLint kind, GLsizei w, GLsizei h, GLint edge, GLenum format, GLenum type, const void *data) {
     draw_all();
     not_kept("a picture comes");
+    hand_wait();                                 // (vitaGL may give the old one back)
     g_next.tex_image(target, level, kind, w, h, edge, format, type, data);
+}
+// A picture for a page, copied by the other hand: the graphics only look at it when the frame is finished, and that waits for the hand (batch_end_frame)
+extern void *sceClibMemcpy(void *to, const void *from, SceSize n);
+static bool g_aside;
+void batch_aside(bool on) { g_aside = on; }
+typedef struct { uint8_t *to; const uint8_t *from; uint32_t line, step; int rows; } Rows;
+static void copy_rows(const void *args) {
+    const Rows *r = args;
+    for (int i = 0; i < r->rows; i++) sceClibMemcpy(r->to + (uint32_t)i * r->step, r->from + (uint32_t)i * r->line, r->line);
+}
+static bool copy_aside(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, const void *data) {
+    if (!g_aside || target != GL_TEXTURE_2D || level || format != GL_RGBA || type != GL_UNSIGNED_SHORT_4_4_4_4 || !data) return false;
+    int all_w, all_h, step;
+    uint8_t *at = vglTextureRows(&all_w, &all_h, &step);
+    if (!at || x < 0 || y < 0 || w < 1 || h < 1 || x + w > all_w || y + h > all_h) return false;
+    const Rows r = { at + y * step + x * 2, data, (uint32_t)w * 2, (uint32_t)step, h };
+    hand_do(copy_rows, &r, sizeof r, r.line * (uint32_t)h);
+    return true;
 }
 static void tex_sub_image(GLenum target, GLint level, GLint x, GLint y, GLsizei w, GLsizei h, GLenum format, GLenum type, const void *data) {
     draw_all();
     not_kept("a picture comes");
+    if (copy_aside(target, level, x, y, w, h, format, type, data)) return;
+    hand_wait();                                 // (the hand may still have an older picture for the same place, and would come last)
     g_next.tex_sub_image(target, level, x, y, w, h, format, type, data);
 }
 // Blending is set before nearly every drawing, mostly to what it is already. (At the start of a frame nothing is taken for granted.)

@@ -39,6 +39,9 @@ const char *events_name(int i) { static const char *const n[] = { "by the calend
 int events_chosen(void) { return g_event; }
 void events_choose(int i) { g_event = i; }
 const char *events_now(void) { return "Christmas"; }
+static int g_tours;
+void tour_start(void) { g_tours++; }
+const char *tour_result(void) { return g_tours ? "30 / 28 / 21 fps" : ""; }
 bool donuts_give(int n) { if (g_in_town) g_given += n; return g_in_town; }
 
 static const UiView *pause_now(void) { return pause_view(""); }

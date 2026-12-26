@@ -9,6 +9,7 @@
 #include "java_side.h"
 #include "../android/bionic.h"
 #include "../core/log.h"
+#include "../core/safely.h"
 #include "../core/work.h"
 #include "../platform/platform.h"
 #include <pthread.h>
@@ -39,10 +40,9 @@ static pthread_mutex_t g_pref_mtx = PTHREAD_MUTEX_INITIALIZER;
 static char g_pref_path[256];
 
 static void pref_save_locked(void) {
-    char tmp[300];
-    snprintf(tmp, sizeof tmp, "%s.new", g_pref_path);
-    FILE *f = fopen(tmp, "w");
-    if (!f) { LOGW("prefs", "cannot write %s", tmp); return; }
+    Safely s;
+    FILE *f = safely_begin(&s, g_pref_path);
+    if (!f) { LOGW("prefs", "cannot write %s", g_pref_path); return; }
     for (Pref *p = g_prefs; p; p = p->next) {
         fputs(p->key, f);
         fputc('\t', f);
@@ -54,9 +54,7 @@ static void pref_save_locked(void) {
         }
         fputc('\n', f);
     }
-    fclose(f);
-    remove(g_pref_path);
-    rename(tmp, g_pref_path);
+    if (!safely_end(&s)) LOGW("prefs", "cannot write %s (memory card full?)", g_pref_path);
 }
 
 static void pref_set_locked(const char *key, const char *value) {
@@ -77,7 +75,7 @@ static void pref_set_locked(const char *key, const char *value) {
 
 static void prefs_load(void) {
     snprintf(g_pref_path, sizeof g_pref_path, "%s/prefs.txt", plat_data_dir());
-    FILE *f = fopen(g_pref_path, "r");
+    FILE *f = safely_read(g_pref_path);
     if (!f) return;
     char line[4096];
     int n = 0;

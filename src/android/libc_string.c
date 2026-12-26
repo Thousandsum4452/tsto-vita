@@ -4,6 +4,7 @@
 // character table _ctype_, and errno numbers.
 #include "bionic.h"
 #include "../core/log.h"
+#include "../core/work.h"
 #include <ctype.h>
 #include <errno.h>
 #include <inttypes.h>
@@ -41,6 +42,18 @@ static void *bx_memmove_chk(void *d, const void *s, size_t n, size_t dlen) {
     return memmove(d, s, n);
 }
 static char *bx_strcat_chk(char *d, const char *s, size_t dlen) {
+    // In every save the game makes a text of 4,096 noughts and ones, one after the other, and looks for the end of it each time: eight million steps, twice. Its end is remembered
+    // here. (A new text begins with an empty one, and all that is added to one of this size comes through here.)
+    enum { FLAGS = 4097 };
+    static char *text;
+    static size_t end;
+    if (dlen == FLAGS && *s && !s[1] && work_is_main_thread()) {
+        if (d != text || !*d || end + 1 >= FLAGS || d[end]) { text = d; end = strlen(d); }
+        if (end + 2 > dlen) chk_fail("strcat");
+        d[end++] = *s;
+        d[end] = 0;
+        return d;
+    }
     if (strlen(d) + strlen(s) + 1 > dlen) chk_fail("strcat");
     return strcat(d, s);
 }

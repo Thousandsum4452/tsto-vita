@@ -2,6 +2,7 @@
 //   tap X Y                          a finger, on the screen the game thinks of (BENCH_SIZE)
 //   drag X Y X2 Y2
 //   finger 0|1|2 ID X Y              down, move, up: for several fingers, or one that stays
+//   tour                             the speed test of the START menu
 //   back                             Android's Back button
 //   hold MS up cross lx=0.5 ...      the Vita's buttons and sticks (src/game/pad.h: PadButton; lx ly rx ry)
 //   spots                            what can be tapped now, and what the game's windows and camera are at, to the log
@@ -24,6 +25,7 @@
 #include "../src/game/pad.h"
 #include "../src/game/spots.h"
 #include "../src/game/touch.h"
+#include "../src/game/tour.h"
 #include "../src/loader/so_loader.h"
 #include "../src/platform/platform.h"
 #ifdef BENCH_MENU
@@ -142,6 +144,7 @@ static bool next_line(const char *path) {
     else if (sscanf(line, "drag %d %d %d %d", &x, &y, &x2, &y2) == 4) { game_touch(0, 0, x, y); step = 1; }
     else if (sscanf(line, "tap %d %d", &x, &y) == 2) { x2 = x; y2 = y; LOGI("bench", "tap %d %d", x, y); game_touch(0, 0, x, y); step = 8; }
     else if (sscanf(line, "finger %d %d %d %d", &ms, &x2, &x, &y) == 4) { game_touch(ms, x2, x, y); until = now + 30; }
+    else if (!strncmp(line, "tour", 4)) tour_start();
     else if (!strncmp(line, "back", 4)) game_back();
     else if (sscanf(line, "donuts %d", &ms) == 1) donuts_give(ms);
     else if (!strncmp(line, "low", 3)) game_memory_is_low();

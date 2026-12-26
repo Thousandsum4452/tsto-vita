@@ -36,5 +36,5 @@ void rf_in_play(void);                           // the loading is over: what is
 bool rf_give_way(void);                          // gives that memory back; false: there was none
 
 // What the memory card has cost since the start (for the log)
-typedef struct { unsigned opens, reads, open_ms, read_ms, read_kb, ready_kb; } CardTime;
+typedef struct { unsigned opens, reads, open_ms, read_ms, read_kb, ready_kb, ahead_kb; } CardTime;
 CardTime rf_card_time(void);

@@ -28,3 +28,4 @@ bool game_goes_on(void);              // call it before each frame while a town 
 void game_memory_is_low(void);        // as Android says it: the game gives back what it doesn't need at the moment
 void game_watch_memory(void);         // before each frame: says so when it is time (only the biggest towns get there)
 void game_pause(void);                // the phone's pause: the game saves and gives its town back
+bool game_save_and_pause(void);       // the same before the app closes, and waits until the town is saved. false: no save came

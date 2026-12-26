@@ -4,7 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-enum { ALBUM_PAGE = 128 << 10, ALBUM_PAGES = 1280 };                         // it is read a page at a time
+enum { ALBUM_PAGE = 128 << 10, ALBUM_PAGES = 2560 };                         // it is read a page at a time; 320 MB at most, some 80 for each big town
 typedef struct { uint64_t name; uint32_t at, packed, size, crc; uint16_t w, h, unused[2]; } AlbumPicture;       // name: album_name(); at: in the file; packed: deflated
 
 void album_start(uint32_t content);              // opens the one for this set of packages, or begins one

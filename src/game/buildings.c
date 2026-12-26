@@ -16,16 +16,17 @@ typedef struct Node { struct Node *right, *left, *up; uint32_t color; uintptr_t 
 typedef struct { uint32_t less; Node *last, *first, *root; } Map;
 typedef struct { uint32_t a[66]; Map by_number; uint32_t b[3]; Map by_kind; uint32_t c[106]; Sorter *all; } Land;
 _Static_assert(offsetof(Land, by_number) == 264 && offsetof(Land, by_kind) == 292 && offsetof(Land, all) == 732, "the game's layout");
-enum { KIND = 300, DO_NUMBER = 23 };
+enum { KIND = 300, WHAT_KIND = 32, DO_NUMBER = 23 };
 
 static bool is_in(const Map *m, uintptr_t key) {
     for (const Node *n = m->root; n; n = n->key < key ? n->right : n->left) if (n->key == key) return true;
     return false;
 }
 static uintptr_t kind_of(void *b) { return *(const uintptr_t *)(const void *)((const char *)b + KIND); }
+static uintptr_t number_of_kind(void *b) { return *(const uintptr_t *)(const void *)((const char *)kind_of(b) + WHAT_KIND); }
 static uintptr_t number_of(void *b) { return (*(uintptr_t (***)(void *))b)[DO_NUMBER](b); }
 
-static Groups g_kinds, g_numbers;
+static Groups g_kinds, g_kinds_by_number, g_numbers;
 // A list with only those in it, or the whole one
 static Sorter *only(Groups *g, const Land *l, uintptr_t key, KeyOf key_of) {
     static Sorter part;
@@ -55,9 +56,15 @@ static void *of_kind(Land *l, uintptr_t kind) {
     return list;
 }
 // "Is there one?" Asked by a condition of a quest every now and then, once: each time through the whole town, 3 ms. Who gets turns anyway knows what kind they are
+// (as long as nobody came or went in this frame). When an area is picked up, one after the other goes, and with each the quests ask twenty times more: then the groups know
 static void *one_of_kind(Land *l, const uintptr_t *kind) {
     void *b;
-    return faraway_of_kind(l, *kind, &b) ? b : g_one_of_kind(l, kind);
+    if (faraway_of_kind(l, *kind, &b)) return b;
+    Sorter *all = l->all;
+    l->all = only(&g_kinds_by_number, l, *kind, number_of_kind);
+    b = g_one_of_kind(l, kind);
+    l->all = all;
+    return b;
 }
 static void *by_number(Land *l, uintptr_t number) {
     Sorter *all = l->all;
@@ -69,6 +76,7 @@ static void *by_number(Land *l, uintptr_t number) {
 
 void buildings_new_frame(void) {
     groups_new_frame(&g_kinds);
+    groups_new_frame(&g_kinds_by_number);
     groups_new_frame(&g_numbers);
 }
 

@@ -18,10 +18,11 @@ static void (*g_update)(char *town, uint32_t seconds);                       // 
 static void *(*g_make)(char *town, void *a);
 static uint64_t g_last, g_input;
 static unsigned g_took;
-static bool g_soon;
+static bool g_soon, g_closing;
 
 void saves_busy(void) { g_input = plat_ms(); }
 void saves_soon(void) { g_soon = true; }
+void saves_closing(void) { g_closing = true; }
 
 static void *make(char *town, void *a) {
     const uint64_t from = plat_ms();
@@ -36,7 +37,7 @@ static void *make(char *town, void *a) {
 static void (*g_changed)(char *town, void *event);
 static char *g_later;                            // the town that is to be saved then
 static void changed(char *town, void *event) {
-    if (work_is_main_thread() && heap_rooms_in_use()) g_later = town;
+    if (work_is_main_thread() && heap_rooms_in_use() && !g_closing) g_later = town;
     else g_changed(town, event);
 }
 static void update(char *town, uint32_t seconds) {
@@ -49,6 +50,15 @@ static void update(char *town, uint32_t seconds) {
         if (heap_rooms_in_use() || !(since >= LATE_MS || (since >= SOON_MS && calm) || (g_soon && since >= AFTER_MENU_MS))) *left = t + 0.5f;
     }
     g_update(town, seconds);
+}
+
+// The squares of the town's ground as letters: P one kind of mark, G nothing, a to p which sides have a neighbour. 340,000 of them in each save, by three calls each
+static void squares_as_text(const uint8_t *square, int n, char *out) {
+    for (int i = 0; i < n; i++, square += 8) {
+        uint16_t f;
+        memcpy(&f, square + 4, sizeof f);
+        out[i] = f & 32 ? 'P' : f & 16 ? (char)('a' + (f & 15)) : 'G';
+    }
 }
 
 // ---- old saves go ----------------------------------------------------------------------------------------------------------------
@@ -100,11 +110,12 @@ static void drop(const char *name) {
 
 #define UPDATE 0xc391f8u
 #define CHANGED 0xc3f810u                        // (town, event)
+#define SQUARES_AS_TEXT 0x1071330u               // (squares, how many, out)
 #define DROP 0xc0a92cu                           // (name): that save and the copy of it
 #define MAKE 0xc39dccu                           // the whole town as one message
 void saves_apply(const SoModule *m) {
     static const struct { uint32_t at, code[4]; } known[] = {
-        { CHANGED, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd04cu, 0xe1a05001u } }, { DROP, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd08cu, 0xe1a06000u } }, { UPDATE, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b02u } }, { MAKE, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b02u } } };
+        { SQUARES_AS_TEXT, { 0xe92d4df0u, 0xe28db018u, 0xe1a08002u, 0xe1a04001u } }, { CHANGED, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd04cu, 0xe1a05001u } }, { DROP, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd08cu, 0xe1a06000u } }, { UPDATE, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b02u } }, { MAKE, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b02u } } };
     if (!m) return;
     for (size_t i = 0; i < sizeof known / sizeof *known; i++)
         if (memcmp((const void *)(m->base + known[i].at), known[i].code, sizeof known[i].code)) {
@@ -113,6 +124,7 @@ void saves_apply(const SoModule *m) {
         }
     g_make = (void *(*)(char *, void *))so_hook_keep(m->base + MAKE, (void *)make);
     g_update = (void (*)(char *, uint32_t))so_hook_keep(m->base + UPDATE, (void *)update);
+    so_hook_arm(m->base + SQUARES_AS_TEXT, (void *)squares_as_text);
     g_changed = (void (*)(char *, void *))so_hook_keep(m->base + CHANGED, (void *)changed);
     g_drop = (void (*)(const char *))so_hook_keep(m->base + DROP, (void *)drop);
     LOGI("patch", "a big town is saved when nobody is in a hurry");

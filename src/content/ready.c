@@ -12,6 +12,7 @@
 // The lists of files in the packages are packed in here (pack.h): 20 MB of them on the way to a town, up to 300 KB each. (Up to 0.2.9 those
 // of more than 64 KB were left out: 85 packages, 5 seconds.) The rest is packed already.
 #include "ready.h"
+#include "in_order.h"
 #include "pack.h"
 #include "../android/readfile.h"
 #include "../android/spare.h"
@@ -49,7 +50,7 @@ static uint8_t *g_blocks[MOST / BLOCK + 8];      // [0]: what the file held; the
 static int g_nblocks;
 static size_t g_block_used, g_total, g_added;
 static struct { const uint8_t *packed; uint8_t *plain; } g_opened;           // the packed piece that was asked for last
-static bool g_dropped;
+static bool g_dropped, g_had_file, g_full;        // full: there was something that had no room any more, though the file was there
 static void *g_for_writing;                      // kept free for save(), which may have to work when no memory is left
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t g_read = PTHREAD_COND_INITIALIZER;
@@ -132,7 +133,7 @@ static bool load(void) {
         at += room;
     }
     free(list);
-    if (ok) { g_blocks[g_nblocks++] = data; g_block_used = BLOCK; g_total = head.data_size; }
+    if (ok) { g_blocks[g_nblocks++] = data; g_block_used = BLOCK; g_total = head.data_size; g_had_file = true; g_full = g_total + (64 << 10) > MOST; }
     else { free(data); forget(); }
     return ok;
 }
@@ -239,10 +240,11 @@ void ready_add(int package, uint32_t at, const void *data, size_t n) {
         g_block_used += room;
         g_total += room;
         g_added += room;
-    }
+    } else if (g_state == ON && g_had_file) g_full = true;
     pthread_mutex_unlock(&g_lock);
     free(packed);
 }
+bool ready_is_full(void) { return g_full; }
 
 // The graphics run now, and have memory to spare
 void ready_make_room(void) {
@@ -284,6 +286,9 @@ static bool write_whole(int h, const void *from, size_t n) {
 static void save(void) {                         // (the state is OFF: nobody else is in here any more)
     free(g_for_writing);
     g_for_writing = NULL;
+    enum { CARD_MB = 100 };                      // so much stays free on the memory card: the town's saves need room
+    uint64_t total, left;
+    if (plat_disk_space(plat_data_dir(), &total, &left) && left < ((uint64_t)CARD_MB << 20) + g_total) { LOGW("ready", "the memory card is nearly full: nothing is kept for the next loading"); return; }
     char path[300], tmp[310];
     ready_path(path, sizeof path);
     snprintf(tmp, sizeof tmp, "%s.new", path);
@@ -339,6 +344,7 @@ static void *finish(void *u) {
     __atomic_store_n(&g_state, OFF, __ATOMIC_RELEASE);
     pthread_mutex_unlock(&g_lock);
     if (!mine) return NULL;
+    in_order_end();
     if (g_added > WORTH_IT) save();
     pthread_mutex_lock(&g_lock);
     forget();
@@ -363,6 +369,7 @@ bool ready_give_way(void) {
     if (!mine) return false;
     const uint64_t t0 = plat_ms();
     const unsigned kb = (unsigned)(g_total >> 10);
+    in_order_end();
     if (g_added > WORTH_IT) save();
     pthread_mutex_lock(&g_lock);
     forget();

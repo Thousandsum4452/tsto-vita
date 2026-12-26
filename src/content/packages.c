@@ -2,6 +2,7 @@
 #include "packages.h"
 #include "index.h"
 #include "pack.h"
+#include "in_order.h"
 #include "ready.h"
 #include "moves.h"
 #include "album.h"
@@ -448,6 +449,7 @@ static void known_changed(const char *host) {
     LOGW("content", "the game changes %s itself", g_pkg[i].rel);
     drop_store();
     ready_drop();
+    in_order_drop();
     moves_drop();
 }
 static bool known_piece(int id, uint32_t at, void *to, size_t n) { return ready_get(id, at, to, n) || moves_get(id, at, to, n); }
@@ -460,6 +462,7 @@ static bool file_of(int i, RfPackage *p) {
 }
 void packages_in_play(void) {
     ready_loaded();
+    in_order_loaded();
     if (g_n) moves_start(g_crc, g_n, file_of);
 }
 
@@ -599,7 +602,7 @@ void packages_prepare(PackagesProgress cb, void *user, PackagesResult *r) {
     memset(r, 0, sizeof *r);
     forget_all();
     g_main_thread = plat_thread_id();
-    g_known_files = (KnownFiles){ known_stat, known_next, known_open, known_open_failed, known_changed, known_piece, ready_add, album_piece, album_keep_piece };
+    g_known_files = (KnownFiles){ known_stat, known_next, known_open, known_open_failed, known_changed, known_piece, ready_add, album_piece, album_keep_piece, in_order_way_home, in_order_get, in_order_add };
     uint64_t t0 = plat_ms();
     GameIndex ix;
     if (!find_index(&ix)) { LOGW("content", "no content index on the memory card: dlc/DLCIndex.zip or the 4.69 index it names isn't there"); return; }
@@ -614,7 +617,7 @@ void packages_prepare(PackagesProgress cb, void *user, PackagesResult *r) {
         g_all_ready = true;
         LOGI("content", "%d packages ready (%u KB of lists read in %llu ms)", g_n, (unsigned)(g_data_size >> 10),
              (unsigned long long)(plat_ms() - t0));
-        ready_start(g_crc);
+        ready_start(g_crc); in_order_start(g_crc);
         album_start(g_crc);
         small_start(g_crc);
         return;
@@ -644,7 +647,7 @@ void packages_prepare(PackagesProgress cb, void *user, PackagesResult *r) {
     g_all_ready = n && r->ready == n;
     no_spare_room();
     if (n) store_save(ix.name, ix.size);
-    if (g_all_ready) { ready_start(g_crc); album_start(g_crc); small_start(g_crc); }
+    if (g_all_ready) { ready_start(g_crc); in_order_start(g_crc); album_start(g_crc); small_start(g_crc); }
     LOGI("content", "%d of %d packages ready: %d unpacked now, %d of them repaired, %d not on the card (%llu s)", r->ready, n,
          r->unpacked, r->repaired, r->missing, (unsigned long long)((plat_ms() - t0) / 1000));
     free(damaged);

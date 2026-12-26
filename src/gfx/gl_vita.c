@@ -114,7 +114,7 @@ static void *lend(size_t n, size_t align) {
     return NULL;
 }
 static void *only_slow(size_t n) {
-    enum { STAYS_MB = 14 };
+    enum { STAYS_MB = 8 };
     void *p = vglMemFree(VGL_MEM_VRAM) >= n + ((size_t)STAYS_MB << 20) ? vgl_memalign(16, n, VGL_MEM_VRAM) : NULL;
     if (p) __atomic_add_fetch(&g_slow, vgl_malloc_usable_size(p), __ATOMIC_RELAXED);
     return p;
