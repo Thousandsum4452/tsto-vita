@@ -1,6 +1,6 @@
 // Who gets a place in the pages with the town's pictures.
 //
-// The town's pictures lie in pages of 2048x2048 (8 MB), one page for each of seven sizes; most buildings are 256x256, 64 to a page. In every frame each
+// The town's pictures lie in pages (up to 2048x2048, 8 MB), at least one for each of seven sizes; most buildings are 256x256, 64 to a page. In every frame each
 // building that is awake asks for a place for its picture. The nearest to the middle go first, and when all places are taken the others are not
 // drawn: a building that isn't there. (EA's servers let phones with much memory have more pages.)
 //
@@ -30,7 +30,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { SIZES = 12, PAGE_MB = 8, SPARE_MB = 14, SPARE_FULL_MB = 26, MOST_PAGES = 3, PATIENCE_MS = 1500, TURNS_OUTSIDE = 8 };                  // SPARE_MB: has to be left when a page more was made (SPARE_FULL_MB: once the game's heap is full as well, and lives on what is left here)
+enum { SIZES = 12, SPARE_MB = 14, SPARE_FULL_MB = 26, MOST_PAGES = 3, PATIENCE_MS = 1500, TURNS_OUTSIDE = 8 };                  // SPARE_MB: has to be left when a page more was made (SPARE_FULL_MB: once the game's heap is full as well, and lives on what is left here)
 typedef struct { uint32_t a[3]; } Name;
 typedef struct { uint8_t a[32]; int wanted; uint8_t b[1552]; const Name *free_name, *free_end; uint8_t b2[40]; int places; uint8_t c[12]; int pages, most; uint8_t d[8]; int w, h, wide, tall; } Pages;     // one size
 _Static_assert(offsetof(Pages, wanted) == 32 && offsetof(Pages, free_name) == 1588 && offsetof(Pages, places) == 1636 && offsetof(Pages, pages) == 1652 && offsetof(Pages, most) == 1656 &&
@@ -123,7 +123,7 @@ static void share_out(Pages *p) {                // once a frame for each size: 
     const int room = p->places * p->most;
     if (p->wanted <= room) g_size[i].since = 0;
     else if (!g_size[i].since) g_size[i].since = plat_ms();
-    else if (g_scarce >= 0 && p->most > 0 && p->most < MOST_PAGES && plat_ms() - g_size[i].since > PATIENCE_MS && spare_left() >= (size_t)((heap_is_full() ? SPARE_FULL_MB : SPARE_MB) + PAGE_MB) << 20) {
+    else if (g_scarce >= 0 && p->most > 0 && p->most < MOST_PAGES && plat_ms() - g_size[i].since > PATIENCE_MS && spare_left() >= ((size_t)(heap_is_full() ? SPARE_FULL_MB : SPARE_MB) << 20) + (size_t)p->w * (size_t)p->h * 2) {
         p->most++;
         g_size[i].since = 0;
         LOGI("pages", "%d pictures of %dx%d are to be seen, %d have room: a page more for them (%u MB were free)", p->wanted, p->wide, p->tall, room, (unsigned)(spare_left() >> 20));
@@ -198,6 +198,33 @@ void pages_got(const void *name) {
     g_names[(k >> 16) / 32] |= 1u << (k >> 16) % 32;
 }
 
+// The game makes the pages of every size as big as the graphics allow (2048x2048, 8 MB), also for sizes of which few are ever in the picture. It takes the side of
+// a page from the graphics' largest size at the moment it makes the size, so that is made smaller for that moment. It then works out the places of a page and, from
+// `places`, the most pages; it makes the second one when all places of the first are in use at once.
+// Places not in use keep the pictures that were there last. People need that: each step of theirs is a picture, and with 78 places for people instead of
+// 1248 three times as many steps had to be read again, in a town nobody touched.
+typedef void (*NewSize)(void *all, int wide, int tall, int first, int places, int between, int which, int form, const char *name);
+static NewSize g_new_size;
+static uintptr_t g_library;
+#define LARGEST_GOT 0x1a2d2a8u
+static void new_size(void *all, int wide, int tall, int first, int places, int between, int which, int form, const char *name) {
+    static const struct { int wide, tall, side, places; } smaller[] = {
+        { 38, 84, 1024, 624 },                   // 312 a page, 2 pages of 2 MB
+        { 64, 64, 1024, 450 },                   // 225 a page, 2 pages of 2 MB
+        { 128, 128, 1024, 196 },                 // 49 a page, 4 pages of 2 MB
+        { 256, 512, 1024, 32 },                  // 8 a page, 4 pages of 2 MB
+    };
+    char *graphics = **(char ***)(g_library + LARGEST_GOT), *can = graphics ? *(char **)(graphics + 72) : NULL;
+    int *largest = can ? (int *)(void *)(can + 12) : NULL;
+    const int was = largest ? *largest : 0;
+    int side = 0;
+    for (size_t i = 0; i < sizeof smaller / sizeof *smaller; i++)
+        if (smaller[i].wide == wide && smaller[i].tall == tall && was >= 2048) { side = smaller[i].side; places = smaller[i].places; }
+    if (side) { *largest = side; LOGI("pages", "pictures of %dx%d get pages of %dx%d", wide, tall, side, side); }
+    g_new_size(all, wide, tall, first, places, between, which, form, name);
+    if (side) *largest = was;
+}
+#define NEW_SIZE 0x134bf58u
 #define ASK 0x134c07cu
 #define FIND 0x1350f84u                          // in the sharing out: a loop from sl to r6 that compares each with r7, the place to r5
 #define FOUND 0x1350fb0u
@@ -205,6 +232,7 @@ void pages_got(const void *name) {
 void pages_apply(const SoModule *m) {
     static const struct { uint32_t at, code[4]; } known[] = {
         { ASK, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b02u } }, { SHARE_OUT, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd03cu, 0xe59f52c0u } },
+        { NEW_SIZE, { 0xe92d48f0u, 0xe28db010u, 0xe24dd010u, 0xe1a07000u } },
         { FIND, { 0x0a000009u, 0xe1a0500au, 0xe1a00005u, 0xe1a01007u } } };
     if (!m) return;
     for (size_t i = 0; i < sizeof known / sizeof *known; i++)
@@ -212,6 +240,8 @@ void pages_apply(const SoModule *m) {
             LOGW("patch", "pictures get their places as the game does it: the library is not the one it was written for (%#x)", (unsigned)known[i].at);
             return;
         }
+    g_library = m->base;
+    g_new_size = (NewSize)so_hook_keep(m->base + NEW_SIZE, (void *)new_size);
     g_ask = (void (*)(void *, const void *, uint32_t, int, uint32_t, uint32_t, uint32_t))so_hook_keep(m->base + ASK, (void *)ask);
     g_share_out = (void (*)(Pages *))so_hook_keep(m->base + SHARE_OUT, (void *)share_out);
     const uint32_t code[8] = { 0xe1a0000au /* mov r0, sl */, 0xe1a01006u /* mov r1, r6 */, 0xe1a02007u /* mov r2, r7 */, 0xe59fc008u /* ldr ip, [pc, #8] */,

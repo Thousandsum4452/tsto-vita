@@ -480,6 +480,23 @@ bool packages_find(const char *part, char *path, size_t n) {
     return false;
 }
 
+// A language's files are named like the English ones, with its letters in place of "en". The game asks for these two at its start
+bool packages_language(const char *lang) {
+    static const char *const parts[] = { "/textpools-en-", "/OriginRebrandMenu-en-" };
+    for (size_t k = 0; k < sizeof parts / sizeof *parts; k++) {
+        bool found = false;
+        for (int i = 0; i < g_n && !found; i++) {
+            const char *at = strstr(g_pkg[i].rel, parts[k]);
+            if (!at) continue;
+            char rel[200], path[512];
+            snprintf(rel, sizeof rel, "%.*s-%s-%s.zip", (int)(at - g_pkg[i].rel + strlen(parts[k]) - 4), g_pkg[i].rel, lang, at + strlen(parts[k]));
+            found = content_find(rel, path, sizeof path, NULL, 0) == CONTENT_FOUND;
+        }
+        if (!found) return false;
+    }
+    return true;
+}
+
 void packages_release(void) {
     if (!g_data) return;
     uint8_t *d = g_data;

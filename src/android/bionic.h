@@ -69,6 +69,7 @@ typedef struct {
 } KnownFiles;
 extern KnownFiles g_known_files;                 // all set, or all NULL (bionic_common.c)
 void bionic_file_changed(const char *host);
+bool bionic_remove_folder(const char *host);     // false: it is still there (errno says why)
 // How many files the game has opened with fopen() so far, and the last one (for the log: what is it busy with?)
 unsigned bionic_file_opens(char *last, size_t n);
 

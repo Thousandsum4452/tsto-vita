@@ -25,6 +25,7 @@ size_t plat_memory_size(const void *p);   // 0: p isn't from there
 bool plat_give_memory(void *p);           // false: the same
 
 // ---- folders and time ---------------------------------------------------------------------------
+void plat_photo_export(const char *path); // a picture into the console's Photos app, if it has one that takes it
 const char *plat_data_dir(void);          // our folder: "ux0:data/tsto-vita" or the bench's folder
 uint64_t plat_ms(void);                   // monotonic milliseconds
 uint64_t plat_us(void);                   // monotonic microseconds

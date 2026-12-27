@@ -6,6 +6,7 @@
 #include "../../core/crash.h"
 #include "../../core/log.h"
 #include <kubridge.h>
+#include <psp2/photoexport.h>
 #include <psp2/appmgr.h>
 #include <psp2/apputil.h>
 #include <dirent.h>
@@ -57,6 +58,18 @@ bool plat_vita_kubridge_ok(void) {
     if (id < 0) return false;
     sceKernelFreeMemBlock(id);
     return true;
+}
+
+void plat_photo_export(const char *path) {
+    static char work[64 * 1024] __attribute__((aligned(64)));
+    char made[1024];
+    PhotoExportParam param;
+    memset(&param, 0, sizeof param);
+    param.version = 0x03150021;
+    int r = sceSysmoduleLoadModule(SCE_SYSMODULE_PHOTO_EXPORT);
+    if (r >= 0) r = scePhotoExportFromFile(path, &param, work, NULL, NULL, made, sizeof made);
+    if (r >= 0) LOGI("photo", "it is in the Photos app too");
+    else LOGW("photo", "the Photos app did not take the picture (%#x); it stays in photos/", (unsigned)r);
 }
 
 const char *plat_data_dir(void) { return "ux0:data/tsto-vita"; }

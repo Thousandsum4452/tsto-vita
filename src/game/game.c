@@ -3,7 +3,12 @@
 // Loading: each library's constructors, then its JNI_OnLoad, libNimble before the game (the game's
 // constructors need the JavaVM libNimble's JNI_OnLoad keeps; Untapped's notes, docs/BOOTING.md).
 // Starting: see game_start().
+#include "options.h"
+#include "language.h"
 #include "game.h"
+#include "../gfx/gl_vita.h"
+#include "gameicons.h"
+#include "loadpic.h"
 #include "ahead.h"
 #include "around.h"
 #include "buildings.h"
@@ -130,6 +135,7 @@ bool game_load(const GameSetup *s) {
     still_apply(mods[2]);
     saves_apply(mods[2]);
     spots_apply(mods[2]);
+    options_apply(mods[2]);
     signs_apply(mods[2]);
     farsigns_apply(mods[2]);
     tiles_apply(mods[2]);
@@ -142,6 +148,9 @@ bool game_load(const GameSetup *s) {
     pad_apply(mods[2], s->width, s->height);
     donuts_apply(mods[2]);
     events_apply(mods[2]);
+    gameicons_prepare();
+    loadpic_prepare();
+    gl_sharpen(gameicons_sheet());
     patches_apply(mods[2]);                       // fixes inside libscorpio (patches.c)
     if (s->game_log) patches_game_log(mods[2]);   // the game's own log lines (AppCenterJava.Log)
     for (int i = 0; i < 3; i++) {
@@ -219,6 +228,7 @@ bool game_start(void) {
     java_game_log = stage_from_log;
     bionic_game_log = saving_from_log;
     java_first_volumes(g_setup.init_meta);
+    languages_check();                           // (before the game reads which one is set)
     int w = g_setup.width, h = g_setup.height;
     jni_push_frame();
     jobject info = make_android_info();
@@ -308,6 +318,9 @@ void game_frame(void) {
     jni_push_frame();
     int video = java_take_video_answer();         // a video the game asked for has ended (java_side.c)
     if (video >= 0) jni_call_static(SCORPIO, "videoCompleteCallback", "(Z)V", NULL, video);
+    if (java_take_write_question()) jni_call_static(SCORPIO, "WriteExternalStoragePermissionResult", "(Z)V", NULL, 1);
+    const int shared = java_take_share_answer();
+    if (shared) jni_call_static(SCORPIO, "ShareImageActivityResult", "(I)V", NULL, shared);
     size_frame();
     pause_mark();
     jni_call_static(BRIDGE, "OGLESRender", "()V", NULL);

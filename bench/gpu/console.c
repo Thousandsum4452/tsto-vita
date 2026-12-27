@@ -57,6 +57,9 @@ int sceTouchPeek(SceUInt32 port, SceTouchData *d, SceUInt32 n) {
     return 1;
 }
 int scePowerGetBatteryLifePercent(void) { return 84; }
+int scePowerIsBatteryCharging(void) { return 0; }
+int sceDisplayGetVcount(void) { return (int)(plat_us() * 60 / 1000000); }
+int sceKernelGetSystemInfo(SceKernelSystemInfo *info) { memset(info->cpuInfo, 0, sizeof info->cpuInfo); return 0; }
 int sceKernelPowerTick(SceKernelPowerTickType t) { (void)t; return 0; }
 int sceKernelDelayThread(SceUInt us) { plat_sleep_ms(us / 1000); return 0; }
 int sceKernelChangeThreadPriority(SceUID t, int p) { (void)t; (void)p; return 0; }

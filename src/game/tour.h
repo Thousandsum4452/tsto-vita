@@ -5,8 +5,10 @@
 void tour_start(void);                           // it begins with the next frame in the town
 void tour_stop(void);
 bool tour_on(void);
-// Once a frame while it is on: how far the map moves (pixels), or that it goes to a place on the ground first; and whether it is seen from far away. false: it is over
-typedef struct { float x, y; bool to_place, far; float place_x, place_z; } TourStep;
+// Once a frame while it is on: that the map moves towards a place on the ground; and whether it is seen from far away. false: it is over
+// most: how far towards that place in this frame at most (pixels); 0: there as fast as the map can
+typedef struct { bool to_place, far; float place_x, place_z, most; } TourStep;
+void tour_arrived(void);                         // the place of the last step is in the middle of the screen now
 bool tour_frame(int width, TourStep *step);
 const char *tour_says(void);                     // a line about it, now or for a while after it; NULL: nothing
 const char *tour_result(void);                   // short, of the last one in this run; "" when there was none

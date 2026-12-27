@@ -28,7 +28,7 @@ check hand                                                                      
 check safely                                                                     # donuts, settings: never half a file
 check in_order src/content/in_order.c                                                # what a loading reads, read ahead in the next one
 check touch src/game/touch.c                                                    # from the touch screen to the game
-check ui $(ls src/ui/*.c) src/game/buttons.c src/game/size.c src/server/towns.c src/server/pb.c    # what the menus do and how they are drawn, the buttons
+check ui $(ls src/ui/*.c) src/game/buttons.c src/game/size.c src/game/language.c src/server/towns.c src/server/pb.c    # what the menus do and how they are drawn, the buttons
 check sound src/audio/sound_memory.c                                              # the sound library's own memory
 check java $(ls src/jni/*.c) src/server/content.c                                # the Java stand-ins
 $CC $CFLAGS -o "$OUT/test_album" tests/test_album.c src/content/album.c src/content/pack.c "$OUT/deflate.o" $CORE $ANDROID $LIBS       # the pictures' file: five starts, one after the other
@@ -43,7 +43,7 @@ for start in first kept cut kept other; do
     TSTO_BENCH_DIR=$OUT/small run "$OUT/test_small" $start > "$OUT/small.txt" 2>&1 || { grep -a "FAIL" "$OUT/small.txt" || tail -5 "$OUT/small.txt"; exit 1; }
     tail -1 "$OUT/small.txt"
 done
-check home src/setup/livearea.c src/setup/zip.c                                  # the picture on the home screen
+check home src/setup/livearea.c src/setup/zip.c src/ui/pictures.c                                  # the picture on the home screen
 
 # The graphics: the real vitaGL on a stand-in for the Vita's chip. Needs a VitaSDK for its headers.
 if [ -f "${VITASDK:-/usr/local/vitasdk}/arm-vita-eabi/include/psp2/gxm.h" ]; then

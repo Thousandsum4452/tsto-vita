@@ -3,6 +3,7 @@
 // The game has its icons in one sheet of 1024x1024 (package "menuatlas-iphone": scorpio_linear0.rgb, RGBA4444), and a list with the name and place of
 // each (scorpio_linear.xml). Others are files of their own in the packages of the game's events. Nothing of it comes with the app: it is cut out here, on the user's console, from the user's files.
 #include "gameicons.h"
+#include "../gfx/gl_vita.h"
 #include "../content/packages.h"
 #include "../core/log.h"
 #include "../platform/platform.h"
@@ -14,7 +15,9 @@
 #include <string.h>
 
 static GameIcon g_money;
+static uint32_t g_sheet;
 GameIcon gameicon_money(void) { return g_money; }
+uint32_t gameicons_sheet(void) { return g_sheet; }
 
 static bool cut(GameIcon *to, const char *name, const char *list, const uint8_t *sheet, size_t size) {
     char at[80], turned[8] = "";
@@ -60,6 +63,7 @@ void gameicons_prepare(void) {
     if (g_money.pixels) return;
     Sheet s;
     const bool ok = open_sheet(&s) && cut(&g_money, "ICO_GAME_Money_03", s.list, s.pixels, s.size);
+    if (ok) g_sheet = gl_picture_key(s.pixels + 8, s.size - 8);
     close_sheet(&s);
     if (ok) LOGI("icons", "the game's icons are read, in %u ms", (unsigned)(plat_ms() - t0));
     else LOGW("icons", "the game's icons aren't on the card, or not as expected");

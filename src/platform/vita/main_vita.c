@@ -19,6 +19,7 @@
 #include "../../android/savefiles.h"
 #include "../../content/packages.h"
 #include "../../content/ready.h"
+#include "../../game/still.h"
 #include "../../core/log.h"
 #include "../../core/settings.h"
 #include "../../core/tidy.h"
@@ -56,7 +57,7 @@
 #include <sys/stat.h>
 #include <vitaGL.h>
 
-#define APP_VERSION "0.4.8 (alpha)"
+#define APP_VERSION "0.5.3 (alpha)"
 
 int _newlib_heap_size_user = HEAP_MB << 20;     // (how the memory is shared out: memory.h)
 // The game starts and draws on this thread (30 KB of stack are enough for it on the bench), and the Vita's shader compiler
@@ -266,10 +267,12 @@ static void set_clocks(void) {
     scePowerSetGpuClockFrequency(GPU_MHZ);
     scePowerSetGpuXbarClockFrequency(XBAR_MHZ);
 }
+static int g_battery = -1;                       // percent, two seconds ago at most
 static void keep_clocks(bool look) {
     static uint64_t next;
     if (!look && plat_ms() < next) return;
     next = plat_ms() + 2000;
+    g_battery = scePowerGetBatteryLifePercent();
     const int arm = scePowerGetArmClockFrequency(), bus = scePowerGetBusClockFrequency(), gpu = scePowerGetGpuClockFrequency();
     if (arm >= ARM_MHZ - 1 && bus >= BUS_MHZ - 1 && gpu >= GPU_MHZ - 1) return;
     set_clocks();
@@ -311,6 +314,7 @@ static MenuAnswer run(void) {
     uint64_t combo = 0;
     while (!combo_closes(&combo)) {
         if (!menu_settle()) return MENU_RESTART;
+        if (java_wants_to_leave()) break;
         static bool in_town;
         if (!in_town && game_stage() == GAME_IN_TOWN) { in_town = true; game_settings("a town is open"); }
         if (menu_leads() && game_stage() != GAME_IN_TOWN && !game_goes_on()) {        // the game waits for the user's choice
@@ -325,6 +329,8 @@ static MenuAnswer run(void) {
         watch_frame();
         uint64_t begun = plat_us();
         const int slept = bionic_notice_sleep();
+        // (for "the battery drains with the screen off": did the Vita really sleep, and what did it cost?)
+        if (slept) LOGI("vita", "after %d s of standby the battery is at %d%% (%d%% before it)", slept, scePowerGetBatteryLifePercent(), g_battery);
         keep_clocks(slept != 0);
         if (slept) watch_closely();
         if (!menu_is_open() && !wanted) {
@@ -341,7 +347,8 @@ static MenuAnswer run(void) {
         game_frame();
         batch_end_frame();
         watch_drawn();
-        eglSwapInterval(0, (EGLint)pace_screens());
+        const unsigned screens = pace_screens();
+        eglSwapInterval(0, (EGLint)screens);
         const uint64_t done = work_begin();
         vglSwapBuffers(GL_FALSE);
         work_end(WORK_SHOWING, done, 0);

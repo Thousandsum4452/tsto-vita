@@ -57,7 +57,7 @@ static enum { OFF, WAITS, RUNS, ENDS } g_state;  // WAITS: for the first one to 
 static struct { Kept *k; uint32_t *from; uint8_t **data; int n, h; } g_list;                     // from: in the file; data: read, and not asked for yet
 static int g_first, g_next, g_reading, g_asked, g_far;                       // data is between g_first and g_next, on its way up to g_reading; the last one asked for; one that was asked for further on
 static size_t g_held;
-static unsigned g_found, g_missed, g_damaged;
+static unsigned g_found, g_direct, g_missed, g_damaged;      // direct: in the file, but not in memory: read from it there and then
 static uint64_t g_waited_us;
 
 static void let_go(int i) {                      // with the lock, all of these
@@ -146,14 +146,28 @@ static bool begin(void) {
     return g_state == RUNS;
 }
 
-// Where it is: read already, or on its way, or further down in the file. -1: nowhere
+static bool holds(int i, uint32_t package, uint32_t at, size_t n) {
+    const Kept *k = &g_list.k[i];
+    return k->package == package && at >= k->at && at - k->at < k->size && (n <= k->size - (at - k->at) || (at == k->at && n == k->asked));
+}
+// Where it is: read already, or on its way, or further down in the file; else one that is in the file only (passed over, or given out before). -1: nowhere
 static int find(uint32_t package, uint32_t at, size_t n) {
-    for (int i = g_first; i < g_list.n; i++) {
-        const Kept *k = &g_list.k[i];
-        if (k->package != package || at < k->at || at - k->at >= k->size || (i < g_next && !g_list.data[i])) continue;
-        if (n <= k->size - (at - k->at) || (at == k->at && n == k->asked)) return i;
-    }
+    for (int i = g_first; i < g_list.n; i++) if ((i >= g_next || g_list.data[i]) && holds(i, package, at, n)) return i;
+    for (int i = 0; i < g_next; i++) if (holds(i, package, at, n)) return i;
     return -1;
+}
+static size_t part_of(const Kept *k, uint32_t at, size_t n) { return n < k->size - (at - k->at) ? n : k->size - (at - k->at); }
+// The order was another one: from the file, without opening its package. (With the lock: the file stays open.)
+static size_t from_file(int i, uint32_t at, void *to, size_t n) {
+    const Kept *k = &g_list.k[i];
+    uint8_t *data = malloc(k->size);
+    size_t got = 0;
+    if (data && read_all(g_list.h, data, k->size, g_list.from[i])) {
+        if ((uint32_t)crc32(0, data, k->size) == k->crc) { got = part_of(k, at, n); memcpy(to, data + (at - k->at), got); }
+        else g_damaged++;
+    }
+    free(data);
+    return got;
 }
 // The thread has only just begun, and reads this one next
 static bool comes_next(int i) { return g_state == RUNS && i < g_next + A_STEP && g_held < ROOM / 2; }
@@ -163,25 +177,26 @@ size_t in_order_get(int package, uint32_t at, void *to, size_t n) {
     pthread_mutex_lock(&g_lock);
     if (g_list.k) {
         int i = find((uint32_t)package, at, n), far = 0;
+        if (i >= 0 && g_state == WAITS) begin();   // from the beginning, whatever was asked for first: one that lies far down says nothing about where the game is
         const uint64_t t0 = plat_us();
         while (i >= g_next && (i < g_reading || comes_next(i))) { pthread_cond_wait(&g_news, &g_lock); if (!g_list.k) i = -1; }
         g_waited_us += plat_us() - t0;
         if (i >= 0 && i < g_next && g_list.data[i]) {
             const Kept *k = &g_list.k[i];
-            got = n < k->size - (at - k->at) ? n : k->size - (at - k->at);
+            got = part_of(k, at, n);
             memcpy(to, g_list.data[i] + (at - k->at), got);
             if (at + got == k->at + k->size) let_go(i);
-        } else if (i >= g_next) {                // is the game further than we are?
-            const bool is_there = g_state == WAITS || (g_far && i > g_far && i - g_far <= A_STEP);         // (one alone may be a piece that is wanted several times)
-            far = i;
-            if (!is_there) i = -1;
-            else {
-                if (g_state == WAITS) begin();
-                g_next = i + 1;
+            g_found++;
+        } else if (i >= 0) {
+            if ((got = from_file(i, at, to, n))) g_direct++;
+            if (i >= g_next) {                     // is the game further than we are? Two in a row say so (one alone may be a piece that is wanted several times)
+                far = i;
+                if (g_far && i > g_far && i - g_far <= A_STEP) g_next = i + 1;
+                else i = -1;
             }
         }
-        if (i > g_asked) { g_asked = i; pthread_cond_signal(&g_room); }
-        if (got) g_found++; else g_missed++;
+        if (i > g_asked && i < g_next) { g_asked = i; pthread_cond_signal(&g_room); }
+        if (!got) g_missed++;
         g_far = far;                             // (0 again after one that was where it should be: two in a row)
     }
     pthread_mutex_unlock(&g_lock);
@@ -271,7 +286,7 @@ static void start(bool home) {
     if (g_state == OFF && !g_list.k && !g_new.k && g_content && !g_drops) {
         g_home = home;
         g_times++;
-        g_found = g_missed = g_damaged = 0;
+        g_found = g_direct = g_missed = g_damaged = 0;
         g_waited_us = 0;
         if (load()) { g_state = WAITS; LOGI("in-order", home ? "the way home: %d pieces are read ahead" : "%d pieces that had no room in memory are read ahead", g_list.n); }
         else begin_new();
@@ -305,8 +320,8 @@ void in_order_loaded(void) {
     pthread_attr_destroy(&a);
 }
 static bool stop(void) {                         // with the lock. Was the guess a good one?
-    const bool had = g_list.k != NULL, good = g_missed * 3 < g_found && !g_damaged;
-    if (had) LOGI("in-order", "%u pieces had been read ahead, %u had not; the game waited %u ms for those that were on their way", g_found, g_missed, (unsigned)(g_waited_us / 1000));
+    const bool had = g_list.k != NULL, good = g_missed * 3 < g_found + g_direct && !g_damaged;
+    if (had) LOGI("in-order", "%u pieces had been read ahead, %u came from the file one by one, %u were not in it; the game waited %u ms for those that were on their way", g_found, g_direct, g_missed, (unsigned)(g_waited_us / 1000));
     if (g_damaged) LOGW("in-order", "%u pieces were damaged on the memory card and came from their packages: the file is made anew", g_damaged);
     if (g_state == RUNS) {
         g_state = ENDS;
@@ -315,7 +330,7 @@ static bool stop(void) {                         // with the lock. Was the guess
     }
     g_state = OFF;
     forget();
-    return !had || good || (g_found + g_missed < 100 && !g_damaged);
+    return !had || good || (g_found + g_direct + g_missed < 100 && !g_damaged);
 }
 static void drop(void) { char path[300]; path_of(path, sizeof path, ""); remove(path); }
 void in_order_end(void) {

@@ -35,6 +35,7 @@ void plat_code_write(void *dst, const void *src, size_t n) { memcpy(dst, src, n)
 void plat_flush_code(void *addr, size_t n) { __builtin___clear_cache((char *)addr, (char *)addr + n); }
 uintptr_t plat_image_area(void) { return 0x60000000u; }
 
+void plat_photo_export(const char *path) { (void)path; }
 const char *plat_data_dir(void) {
     const char *d = getenv("TSTO_BENCH_DIR");
     return d && *d ? d : "bench-data";

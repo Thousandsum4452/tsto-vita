@@ -11,8 +11,11 @@
 #include "../core/log.h"
 #include "../core/safely.h"
 #include "../core/work.h"
+#include "../gfx/gl_vita.h"
 #include "../platform/platform.h"
 #include <pthread.h>
+#include <stdio.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -180,9 +183,8 @@ static jvalue j_rmdir(ARGS) {
     UNUSED_ARGS;
     char host[512];
     bionic_path(arg_str(a, 0), host, sizeof host);
-    bionic_file_changed(host);
     g_save_folder = false;
-    return V_BOOL(rmdir(host) == 0);
+    return V_BOOL(bionic_remove_folder(host));
 }
 
 // ---- preferences ---------------------------------------------------------------------------------------------------
@@ -262,6 +264,15 @@ static jvalue j_browser(ARGS) {
     return V_INT(0);
 }
 
+// "Yes" to the game's own "Do you want to leave the game?": the phone's app goes away. (Up to 0.4.8 nothing happened.)
+static bool g_leaves;
+static jvalue j_leave(ARGS) {
+    UNUSED_ARGS;
+    __atomic_store_n(&g_leaves, true, __ATOMIC_RELAXED);
+    return V_INT(0);
+}
+bool java_wants_to_leave(void) { return __atomic_load_n(&g_leaves, __ATOMIC_RELAXED); }
+
 // Cutscene videos (the intro of a new town, a few quests). The game asks for one, then draws nothing until
 // Java says it has ended: ScorpioJNI.videoCompleteCallback(true), which also lets the quest go on (Untapped's
 // notes, docs/CODE-MAP.md). There is no video player here yet, so every video ends at once, as Java does
@@ -274,6 +285,52 @@ static jvalue j_display_video(ARGS) {
     g_video_answer = 1;
     return V_INT(0);
 }
+// Before it takes a picture of the town the game asks Android whether it may write it, and waits for the answer under its loading
+// picture. There is nobody to ask here: the answer is yes, at the next frame, as Java's comes later too.
+static jvalue j_screenshot(ARGS) {
+    UNUSED_ARGS;
+    char host[400];
+    bionic_path(arg_str(a, 0), host, sizeof host);
+    gl_save_screen(host);
+    bionic_file_changed(host);      // the game reads it with its own fopen, which keeps track of what there is
+    return V_INT(0);
+}
+
+// "Save" on the finished picture of the town. Android copies it among the phone's pictures; here it goes into photos/ in our folder and, if
+// the Vita takes it, into its Photos app. The game shows "Saving to device..." until it is told how that went: 1 done, 3 failed.
+static int g_shared;
+static jvalue j_share_image(ARGS) {
+    UNUSED_ARGS;
+    char from[400], to[500];
+    bionic_path(arg_str(a, 0), from, sizeof from);
+    const time_t now = time(NULL);
+    const struct tm *t = localtime(&now);
+    snprintf(to, sizeof to, "%s/photos", plat_data_dir());
+    mkdir(to, 0777);
+    const size_t dir = strlen(to);
+    snprintf(to + dir, sizeof to - dir, "/Springfield-%04d-%02d-%02d--%02d-%02d-%02d.png", t ? t->tm_year + 1900 : 0, t ? t->tm_mon + 1 : 0,
+             t ? t->tm_mday : 0, t ? t->tm_hour : 0, t ? t->tm_min : 0, t ? t->tm_sec : 0);
+    FILE *in = fopen(from, "rb"), *out = in ? fopen(to, "wb") : NULL;
+    bool ok = out != NULL;
+    static char block[64 * 1024];
+    for (size_t n; ok && (n = fread(block, 1, sizeof block, in)) > 0;) ok = fwrite(block, 1, n, out) == n;
+    if (in) { ok = ok && !ferror(in); fclose(in); }
+    if (out) ok = !fclose(out) && ok;
+    if (ok) {
+        LOGI("java", "the picture of the town is %s", to);
+        plat_photo_export(to);
+    } else {
+        LOGW("java", "the picture of the town could not be saved to %s", to);
+        if (out) unlink(to);
+    }
+    g_shared = ok ? 1 : 3;
+    return V_INT(0);
+}
+int java_take_share_answer(void) { const int r = g_shared; g_shared = 0; return r; }
+
+static bool g_may_write_asked;
+static jvalue j_may_write(ARGS) { UNUSED_ARGS; g_may_write_asked = true; return V_INT(0); }
+bool java_take_write_question(void) { const bool asked = g_may_write_asked; g_may_write_asked = false; return asked; }
 static jvalue j_stop_video(ARGS) { UNUSED_ARGS; if (g_video_answer >= 0) g_video_answer = a[0].z; return V_INT(0); }
 int java_take_video_answer(void) { int v = g_video_answer; g_video_answer = -1; return v; }
 
@@ -387,6 +444,7 @@ static const JavaMethodDef g_methods[] = {
     {SCORPIO, "getIsNimbleSynergyDataAvailable", "()Z", j_true},        // Untapped: else the town reloads forever
     {SCORPIO, "getHorizontalMargin", "()I", j_zero},                    // no screen cut-outs
     {UTILS, "triggerBrowserWithURL", NULL, j_browser},
+    {ACTIVITY, "pressBackButton", "()V", j_leave},
     {SCORPIO, "getSystemAudioLevel", "()F", j_volume},
     {SCORPIO, "getLimitAdTracking", "()Z", j_true},
     {SCORPIO, "getCurrentAndroidId", "()Ljava/lang/String;", j_android_id},
@@ -401,7 +459,7 @@ static const JavaMethodDef g_methods[] = {
     {SCORPIO, "registerForRemoteNotifications", "(I)V", j_nothing},
     {SCORPIO, "unregisterForRemoteNotifications", "()V", j_nothing},
     {SCORPIO, "sendSynergyTelemetryEvent", NULL, j_nothing},
-    {SCORPIO, "requestWriteExternalStoragePermission", "()V", j_nothing},
+    {SCORPIO, "requestWriteExternalStoragePermission", "()V", j_may_write},
     {SCORPIO, "updateNimbleSynergyUIDOverride", "(Ljava/lang/String;)V", j_nothing},   // no other Nimble to tell
     {"com/ea/simpsons/facebook/AndroidFacebookManager", "iIsTokenValid", "()Z", j_false},   // no Facebook
 
@@ -470,6 +528,9 @@ static const JavaMethodDef g_methods[] = {
     {"java/lang/Class", "forName", NULL, j_load_class},
 
     {NULL, "getFreeDiskSpace", NULL, j_disk_space},
+    {NULL, "shareImage", "(Ljava/lang/String;)V", j_share_image},
+    {NULL, "TakeScreenShot", "(Ljava/lang/String;)V", j_screenshot},
+    {ACTIVITY, "getExternalDiskSpaceForSharing", "()J", j_disk_space},   // for a picture of the town
 
     {"java/lang/String", "getBytes", NULL, s_get_bytes},
     {"java/lang/String", "toString", NULL, s_to_string},

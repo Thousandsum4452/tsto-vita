@@ -211,7 +211,7 @@ static int bx_mkdir(const char *path, int mode) {
     (void)mode;
     return mkdir(host, 0777) == 0 ? 0 : fail();
 }
-static int bx_rmdir(const char *path) { HOSTPATH(host, path); bionic_file_changed(host); return rmdir(host) == 0 ? 0 : fail(); }
+static int bx_rmdir(const char *path) { HOSTPATH(host, path); return bionic_remove_folder(host) ? 0 : fail(); }
 static int remove_file(const char *host) {
     if (sf_is(host)) return sf_remove(host) == 0 ? 0 : fail();
     bionic_file_changed(host);
@@ -223,10 +223,7 @@ static int bx_remove(const char *path) {
     struct stat st;
     uint64_t size;
     int64_t when;
-    if (sf_ask(host, &size, &when) == SF_NOT_KNOWN && stat(host, &st) == 0 && S_ISDIR(st.st_mode)) {
-        bionic_file_changed(host);
-        return rmdir(host) == 0 ? 0 : fail();
-    }
+    if (sf_ask(host, &size, &when) == SF_NOT_KNOWN && stat(host, &st) == 0 && S_ISDIR(st.st_mode)) return bionic_remove_folder(host) ? 0 : fail();
     return remove_file(host);
 }
 static int bx_rename(const char *from, const char *to) {

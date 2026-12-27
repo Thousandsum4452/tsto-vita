@@ -39,6 +39,9 @@ void packages_prepare(PackagesProgress progress, void *user, PackagesResult *r);
 // Where the content ("1") of the package with this in its name is, on the card; false: it isn't there
 bool packages_find(const char *part, char *path, size_t n);
 
+// Are the files of this language ("it") on the card, those the game asks for when it starts in it?
+bool packages_language(const char *lang);
+
 // The copies of the "0" files can go: the game has read them all (it asks for the town).
 void packages_release(void);
 

@@ -101,9 +101,9 @@ void pad_way_set(PadWay way, bool on) {
     settings_set_number(g_ways[way], on);
 }
 // ---- the sticks -------------------------------------------------------------------------------------------------------------
-static const struct { const char *name[2]; int least, step, usual; } g_sticks[STICK_SETTINGS] = {                           // in percent
-    [STICK_SPEED] = { { "stick-left-speed", "stick-right-speed" }, 20, 20, 4 },
-    [STICK_DEAD]  = { { "stick-left-dead", "stick-right-dead" }, 6, 6, 2 },
+static const struct { const char *name[2]; int least, step, steps, usual; } g_sticks[STICK_SETTINGS] = {                    // least and step in percent
+    [STICK_SPEED] = { { "stick-left-speed-5", "stick-right-speed-5" }, 20, 5, 36, 16 },                                    // (steps of 5 % since 0.5.3)
+    [STICK_DEAD]  = { { "stick-left-dead", "stick-right-dead" }, 6, 6, 9, 2 },
 };
 static int g_step[STICK_SETTINGS][2];
 static bool g_swapped, g_sticks_known;
@@ -111,15 +111,21 @@ static void read_sticks(void) {
     if (g_sticks_known) return;
     g_sticks_known = true;
     for (int w = 0; w < STICK_SETTINGS; w++) for (int i = 0; i < 2; i++) {
-        const int k = settings_number(g_sticks[w].name[i], g_sticks[w].usual);
-        g_step[w][i] = k < 0 || k > STICK_STEPS ? g_sticks[w].usual : k;
+        int usual = g_sticks[w].usual;
+        if (w == STICK_SPEED) {                  // up to 0.5.2 it had steps of 20 %, 0 to 9: what was chosen there stays as fast
+            const int old = settings_number(i ? "stick-right-speed" : "stick-left-speed", -1);
+            if (old >= 0 && old <= 9) usual = old * 4;
+        }
+        const int k = settings_number(g_sticks[w].name[i], usual);
+        g_step[w][i] = k < 0 || k > g_sticks[w].steps ? usual : k;
     }
     g_swapped = settings_number("sticks-swapped", 0) != 0;
 }
+int stick_steps(StickSetting what) { return g_sticks[what].steps; }
 int stick_step(int stick, StickSetting what) { read_sticks(); return g_step[what][stick]; }
 int stick_percent(int stick, StickSetting what) { return g_sticks[what].least + g_sticks[what].step * stick_step(stick, what); }
 void stick_set(int stick, StickSetting what, int step) {
-    if (step < 0 || step > STICK_STEPS || step == stick_step(stick, what)) return;
+    if (step < 0 || step > g_sticks[what].steps || step == stick_step(stick, what)) return;
     g_step[what][stick] = step;
     settings_set_number(g_sticks[what].name[stick], step);
 }

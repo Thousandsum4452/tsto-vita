@@ -341,6 +341,10 @@ static void test_game_calls(void) {
     if (f) fclose_(f);
 
     // The game deletes a package itself: no longer answered from memory, and all is checked at the next start
+    // A package's folder with its files still in it can't be removed (the game tries, in every language but English): nothing has changed
+    int (*rmdir_)(const char *) = GAME(rmdir_, "rmdir"), (*remove_)(const char *) = GAME(remove_, "remove");
+    CHECK(rmdir_(DLC "/4_1_Alpha/Game-25-r1-AA") == -1 && remove_(DLC "/4_1_Alpha/Game-25-r1-AA") == -1);
+    CHECK(there(at("app/packages.bin")) && stat_(DLC "/4_1_Alpha/Game-25-r1-AA/0", st) == 0);
     CHECK(unlink_(DLC "/4_1_Alpha/Game-25-r1-AA/0") == 0 && stat_(DLC "/4_1_Alpha/Game-25-r1-AA/0", st) == -1);
     CHECK(!there(at("app/packages.bin")));
     r = prepare(NULL);
@@ -374,21 +378,29 @@ static void test_throttle(void) {
     CHECK(g_handed == 19 && plat_ms() - t0 < 6000);
 }
 
-// The log of the run before is kept only when that run did not end by itself
+// The logs of the runs before are kept, ten in all
 static void test_log(void) {
-    char log[512], old[512];
+    char log[512], name[32], text[64];
     snprintf(log, sizeof log, "%s", at("log.txt"));
-    snprintf(old, sizeof old, "%s", at("log-previous.txt"));
+    snprintf(text, sizeof text, "%s", at("log-previous.txt"));                 // as 0.4.9 left it behind
+    FILE *f = fopen(text, "w");
+    if (f) { fputs("an old crash, in a file of its own\n", f); fclose(f); }
+    f = fopen(log, "w");
+    if (f) { fputs("the last run of an older version\n", f); fclose(f); }
     log_init(log);
-    LOGI("test", "a run that crashes");
-    log_flush();
-    log_init(log);                               // (the next start)
-    CHECK(there(old) && get(old, g_buf, 200) > 20 && strstr((char *)g_buf, "a run that crashes"));
-    LOGI("test", "a run that ends well");
+    CHECK(!there(at("log-previous.txt")) && get(at("log-3.txt"), g_buf, 200) > 10 && strstr((char *)g_buf, "an old crash"));
+    CHECK(get(at("log-2.txt"), g_buf, 200) > 10 && strstr((char *)g_buf, "older version"));
     log_close();
-    log_init(log);
-    CHECK(!there(old));
-    log_close();
+    for (int i = 1; i <= 12; i++) {
+        log_init(log);
+        LOGI("test", "run number %d.", i);
+        log_close();
+    }
+    memset(g_buf, 0, 200);
+    CHECK(get(at("log-2.txt"), g_buf, 200) > 10 && strstr((char *)g_buf, "number 11."));
+    memset(g_buf, 0, 200);
+    snprintf(name, sizeof name, "log-10.txt");
+    CHECK(get(at(name), g_buf, 200) > 10 && strstr((char *)g_buf, "number 3.") && !there(at("log-11.txt")));
 }
 
 // How everybody moves (moves.c): collected from the packages by the first start, read by the next one, made anew when it is damaged or for others

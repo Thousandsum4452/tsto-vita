@@ -13,11 +13,12 @@ enum { UI_SPEED = UI_ICONS, UI_STICKS, UI_MAP, UI_POINT, UI_PICK, UI_TAP, UI_BAC
 typedef struct {
     const char *title, *corner;                  // the line at the top; corner: at its right end, or NULL
     // A list ...
-    struct { char text[40], value[40]; int icon, game_icon, slider; } row[UI_ROWS];           // game_icon: instead of `icon`, when there are pictures of the game (0: the same);
-                                                 // slider: 0, or 1 and the step it is at
+    struct { char text[40], value[40]; int icon, game_icon, slider, steps; } row[UI_ROWS];               // game_icon: instead of `icon`, when there are pictures of the game (0: the same);
+                                                 // slider: 0, or 1 and the step it is at; steps: how many it has (0: UI_STEPS)
     int n, at;                                   // rows, and the one that is picked
     int icon;                                    // what the page is about: one of the signs of the main page
     bool main;                                   // it is the main page
+    const uint32_t *preview;                     // UI_PREVIEW_W x UI_PREVIEW_H, at the right of the list, or NULL
     const char *key[UI_KEYS];                    // below it: what else the buttons do; can be touched as well (NULL: none)
     const char *hint;                            // or a line of text there; with something that takes time: a line above them
     // ... or, with n == 0, something that takes time
@@ -31,6 +32,7 @@ typedef struct {
 enum { UI_LOOKS = 4 };
 void player_files(const char *folder);
 // The signs of look 0 can be pictures out of the user's own game: this file has them, made on his console. Without it, or where one is missing, the drawn ones are shown
+enum { UI_PREVIEW_W = 176, UI_PREVIEW_H = 100 };      // a small picture beside a list
 enum { UI_TILE_W = 56, UI_TILE_H = 46 };
 typedef struct { char magic[8]; uint32_t made_of, n; uint8_t there[64]; } UiTiles;                    // then n pictures, UI_TILE_W by UI_TILE_H, premultiplied; the first one is sign 1
 #define UI_TILES_MAGIC "TSTOic01"
@@ -42,7 +44,13 @@ bool player_moves(void);                         // the last picture was one on 
 
 // Draws the player over `back` (a whole picture as well), `lower` pixels below its place, or above it: for coming in and going
 void player_draw(uint32_t *picture, const uint32_t *back, const UiView *v, int lower);
-enum { UI_NOTHING = -1, UI_UP = -2, UI_DOWN = -3, UI_OK = -4, UI_KEY = -10, UI_SLIDER = -100, UI_STEPS = 9 };
-// UI_KEY - i: key i. UI_SLIDER - 16 * row - step: that slider, there; it goes from step 0 to UI_STEPS
+// For coming in and going the player is drawn once, by itself, into a layer, and that is then only laid over `back`, higher or lower: player_slide()
+// shows what player_draw() would, but for a level or two of colour, in a fraction of the time. A layer is UI_W x UI_LAYER_H; `spare` is as large and only
+// needed meanwhile. player_slide() writes `out` and never reads it, so that may be the screen's own memory
+enum { UI_LAYER_H = UI_H + 32 };
+void player_layer(uint32_t *layer, uint32_t *spare, const UiView *v);
+void player_slide(uint32_t *out, const uint32_t *back, const uint32_t *layer, int lower);
+enum { UI_NOTHING = -1, UI_UP = -2, UI_DOWN = -3, UI_OK = -4, UI_KEY = -10, UI_SLIDER = -100, UI_STEPS = 9, UI_SLIDER_ROW = 64 };
+// UI_KEY - i: key i. UI_SLIDER - UI_SLIDER_ROW * row - step: that slider, there; it goes from step 0 to its last, which is below UI_SLIDER_ROW
 int player_touched(const UiView *v, int x, int y);       // what is there: a row, or one of these
 void picture_fit(uint32_t *out, const uint32_t *in, int pitch, int w, int h);         // any picture, in the size of ours

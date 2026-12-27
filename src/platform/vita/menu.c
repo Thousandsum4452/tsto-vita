@@ -14,6 +14,7 @@
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
 #include <psp2/kernel/cpu.h>
+#include <psp2/kernel/dmac.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/sysmem.h>
 #include <psp2/kernel/threadmgr.h>
@@ -29,7 +30,7 @@
 #ifndef UI_FOLDER                                  // (the bench has it elsewhere)
 #define UI_FOLDER "app0:ui/"
 #endif
-enum { PICTURE = UI_W * UI_H * 4 };
+enum { PICTURE = UI_W * UI_H * 4, LAYER = UI_W * UI_LAYER_H * 4 };
 static uint32_t *g_shown[2], *g_draw, *g_back;   // g_draw: where it is drawn, in fast memory; g_back: what is behind it
 
 bool menu_prepare(void) {
@@ -42,9 +43,15 @@ bool menu_prepare(void) {
     return true;
 }
 static void end(void) { player_look(-1); heap_give(g_draw); heap_give(g_back); g_draw = g_back = NULL; }
+// The menu's pictures are read for every point that is mixed. So they go where the processor reads fast, in the C library's heap, when that has plenty; else
+// wherever there is room, which may be memory that is read many times slower
+static uint32_t *take_picture(size_t n) {
+    void *p = heap_take_spare(n);
+    return p ? p : heap_take(n);
+}
 static bool begin(void) {
-    g_draw = heap_take(PICTURE);
-    g_back = heap_take(PICTURE);
+    g_draw = take_picture(LAYER);                // (as high as a layer: while the menu slides it holds one)
+    g_back = take_picture(PICTURE);
     if (!player_look(settings_number("menu-look", 0))) LOGW("menu", "that look can't be read: the usual one is shown");
     if (g_draw && g_back) return true;
     LOGE("menu", "no memory for the menu");
@@ -52,28 +59,38 @@ static bool begin(void) {
     return false;
 }
 
-static void show(const UiView *v, int lower) {
-    static int at;
-    player_draw(g_draw, g_back, v, lower);
-    at = !at;
-    memcpy(g_shown[at], g_draw, PICTURE);
-    const SceDisplayFrameBuf fb = { sizeof fb, g_shown[at], UI_W, SCE_DISPLAY_PIXELFORMAT_A8B8G8R8, UI_W, UI_H };
+static int g_at;
+static void to_screen(void) {                    // g_shown[g_at] is ready
+    const SceDisplayFrameBuf fb = { sizeof fb, g_shown[g_at], UI_W, SCE_DISPLAY_PIXELFORMAT_A8B8G8R8, UI_W, UI_H };
     sceDisplaySetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME);
     sceDisplayWaitVblankStart();
 }
+static void show(const UiView *v, int lower) {
+    player_draw(g_draw, g_back, v, lower);
+    g_at = !g_at;
+    memcpy(g_shown[g_at], g_draw, PICTURE);
+    to_screen();
+}
 // It pops up from below, a little too far, and swings into its place; it goes down in one go
+// Up to 0.5.0 every step of it drew the whole player anew. Now it is drawn once, into a layer (in g_draw), and that is only laid over g_back
 static void slide(const UiView *v, bool in) {
     enum { UP = 12, SWING = 10, DOWN = 12, TOO_FAR = 26 };
     static const int8_t swing[SWING] = { 24, 18, 9, 0, -6, -8, -6, -3, -1, 0 };           // how much too high
-    if (in) {
-        for (int i = 1; i <= UP; i++) show(v, (UI_H + TOO_FAR) * (UP - i) * (UP - i) / (UP * UP) - TOO_FAR);
-        for (int i = 0; i < SWING; i++) show(v, -swing[i]);
-    } else for (int i = 1; i <= DOWN; i++) show(v, UI_H * i * i / (DOWN * DOWN));
+    uint32_t *spare = take_picture(LAYER), *layer = spare ? g_draw : NULL;                // (no memory: as before)
+    if (layer) { player_layer(layer, spare, v); heap_give(spare); }
+    for (int i = 0, all = in ? UP + SWING : DOWN; i < all; i++) {
+        const int lower = !in ? UI_H * (i + 1) * (i + 1) / (DOWN * DOWN) : i < UP ? (UI_H + TOO_FAR) * (UP - 1 - i) * (UP - 1 - i) / (UP * UP) - TOO_FAR : -swing[i - UP];
+        if (!layer) { show(v, lower); continue; }
+        g_at = !g_at;
+        player_slide(g_shown[g_at], g_back, layer, lower);
+        to_screen();
+    }
 }
 
 // While the game loads, the player can be put away, to see the game's own picture
 static volatile bool g_open, g_leads, g_hidden;
 bool menu_is_open(void) { return g_open; }
+enum { MENU_AWAKE_MS = 3 * 60 * 1000 };
 bool menu_hides_game(void) { return g_open && !g_hidden; }
 bool menu_leads(void) { return g_leads; }
 
@@ -328,14 +345,14 @@ MenuAnswer menu_pause(void) {
     fb.size = sizeof fb;
     sceDisplayWaitVblankStartMulti(3);           // the last frames are on their way to the screen
     if (!g_shown[1] || sceDisplayGetFrameBuf(&fb, SCE_DISPLAY_SETBUF_NEXTFRAME) < 0 || !fb.base || !begin()) return MENU_GO_ON;
-    uint32_t *seen = heap_take((size_t)fb.pitch * fb.height * 4);
+    uint32_t *seen = take_picture((size_t)fb.pitch * fb.height * 4);
     if (seen) { memcpy(seen, fb.base, (size_t)fb.pitch * fb.height * 4); picture_fit(g_back, seen, (int)fb.pitch, (int)fb.width, (int)fb.height); heap_give(seen); }
     else plain_back();
-
     pause_open();
     forget_pressed();
     slide(pause_view(corner()), true);
     PauseAnswer answer = PAUSE_STAYS;
+    uint64_t touched = plat_ms();
     for (int since = 1; answer == PAUSE_STAYS; since++) {
         const UiView *v = pause_view(corner());
         if (since % 60 == 0 || player_moves()) show(v, 0);                   // (the time)
@@ -346,7 +363,9 @@ MenuAnswer menu_pause(void) {
             show(pause_view(corner()), 0);
             if (pause_wants_button()) { pause_button(next_button()); forget_pressed(); show(pause_view(corner()), 0); }
         } else if (!player_moves()) plat_sleep_ms(16);
-        sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+        // (the screen stays on while the menu is in use; left alone, the Vita may sleep as it does elsewhere)
+        if (in || where != UI_NOTHING) touched = plat_ms();
+        if (plat_ms() - touched < MENU_AWAKE_MS) sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
     }
     slide(pause_view(corner()), false);
     end();

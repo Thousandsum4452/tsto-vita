@@ -1,7 +1,8 @@
-// The speed test: a minute over the town, always the same way.
+// The speed test: a minute through the busiest parts of the town.
 //
-// Whether a build is faster than the one before was a matter of how it felt, or of what somebody happened to do before he sent his log. This flies over the same streets at the same speed
-// each time: standing, moving in four directions, and zoomed out. What counts is written to the log, so two builds, or two settings, can be compared.
+// Whether a build is faster than the one before was a matter of how it felt, or of what somebody happened to do before he sent his log. This goes the same way each time: to where
+// the most buildings stand, then from one crowded part of the town to the next as fast as one would scroll there, standing at the start and in the middle, and at the end zoomed
+// out. What counts is written to the log, so two builds, or two settings, can be compared.
 #include "tour.h"
 #include "faraway.h"
 #include "pictures.h"
@@ -10,17 +11,19 @@
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef enum { STANDING, MOVING, ZOOMED_OUT, NOT_COUNTED, KINDS = NOT_COUNTED } Kind;
-typedef struct { float seconds, x, y; bool far; Kind kind; } Leg;            // x and y: parts of the screen's width a second
+typedef struct { float seconds; bool moving, far; Kind kind; } Leg;
 static const Leg g_legs[] = {
-    { 5, 0, 0, false, NOT_COUNTED }, { 2, 0, 0, false, NOT_COUNTED },        // from wherever it was to the middle of the town
-    { 6, 0, 0, false, STANDING }, { 9, 0.45f, 0, false, MOVING }, { 9, 0, 0.45f, false, MOVING }, { 4, 0, 0, false, STANDING }, { 9, -0.45f, 0, false, MOVING }, { 9, 0, -0.45f, false, MOVING },
-    { 2.5f, 0, 0, true, NOT_COUNTED }, { 7, 0.3f, 0.2f, true, ZOOMED_OUT }, { 7, -0.3f, -0.2f, true, ZOOMED_OUT }, { 2, 0, 0, false, NOT_COUNTED } };
-enum { LEGS = sizeof g_legs / sizeof *g_legs, SAYS_MS = 15000, STEPS = 64, STEP_MS = 4 };
+    { 7, false, false, NOT_COUNTED },                                        // from wherever it was to the busiest place
+    { 6, false, false, STANDING }, { 18, true, false, MOVING }, { 4, false, false, STANDING }, { 18, true, false, MOVING },
+    { 2.5f, false, true, NOT_COUNTED }, { 14, true, true, ZOOMED_OUT }, { 2, false, false, NOT_COUNTED } };
+enum { LEGS = sizeof g_legs / sizeof *g_legs, SAYS_MS = 15000, STEPS = 64, STEP_MS = 4, PLACES = 5, GRID = 10 };
+#define SPEED 0.8f                               // screen widths a second: a stick held nearly all the way
 typedef struct { unsigned frames, late, stops, step[STEPS]; float ms, longest; } Count;                     // late: over 50 ms; stops: over 150. step: how many took so many times STEP_MS
-static struct { bool wanted, on; int leg; uint64_t leg_us, last_us; Count c[KINDS]; } g_t;
+static struct { bool wanted, on; int leg, places, next; float x[PLACES], z[PLACES]; uint64_t leg_us, last_us; Count c[KINDS]; } g_t;
 static uint64_t g_over_ms;
 static char g_says[80], g_result[40];
 
@@ -36,7 +39,7 @@ static int slowest(const Count *c) {             // one frame in a hundred takes
 }
 static void tell(void) {
     static const char *const names[KINDS] = { "standing", "moving", "zoomed out" };
-    LOGI("test", "speed test: a minute over the town");
+    LOGI("test", "speed test: a minute through the busiest %d parts of the town", g_t.places);
     for (int i = 0; i < KINDS; i++) {
         const Count *c = &g_t.c[i];
         LOGI("test", "%s: %.1f fps in %u frames; one in a hundred over %d ms, the longest %.0f ms; %u over 50 ms, %u over 150 ms", names[i], (double)fps(c), c->frames, slowest(c), (double)c->longest, c->late, c->stops);
@@ -59,12 +62,52 @@ const char *tour_says(void) {
     snprintf(now, sizeof now, "Stop the speed test (%d s)", left > 0 ? (int)left + 1 : 1);
     return now;
 }
-static void middle(TourStep *s) {                // where most buildings are
+// The busiest parts of the town: the ground is cut into squares, and those with the most buildings in and around them are taken, no two
+// next to each other. They are gone through from the busiest on, each time to the nearest one left
+static void find_places(void) {
     FarawayAll all;
-    if (!faraway_all(&all) || !all.n) return;
-    s->to_place = true;
-    for (int i = 0; i < all.n; i++) { s->place_x += all.stand[i].x / (float)all.n; s->place_z += all.stand[i].z / (float)all.n; }
+    g_t.places = 0;
+    if (!faraway_all(&all) || all.n < 1) return;
+    float low_x = all.stand[0].x, high_x = low_x, low_z = all.stand[0].z, high_z = low_z;
+    for (int i = 1; i < all.n; i++) {
+        low_x = fminf(low_x, all.stand[i].x); high_x = fmaxf(high_x, all.stand[i].x);
+        low_z = fminf(low_z, all.stand[i].z); high_z = fmaxf(high_z, all.stand[i].z);
+    }
+    const float side = fmaxf(fmaxf(high_x - low_x, high_z - low_z) / GRID, 1);
+    int many[GRID][GRID] = { 0 };
+    float x[GRID][GRID] = { 0 }, z[GRID][GRID] = { 0 };
+    for (int i = 0; i < all.n; i++) {
+        int a = (int)((all.stand[i].x - low_x) / side), b = (int)((all.stand[i].z - low_z) / side);
+        a = a < 0 ? 0 : a >= GRID ? GRID - 1 : a;
+        b = b < 0 ? 0 : b >= GRID ? GRID - 1 : b;
+        many[a][b]++; x[a][b] += all.stand[i].x; z[a][b] += all.stand[i].z;
+    }
+    int at_a[PLACES], at_b[PLACES];
+    while (g_t.places < PLACES) {
+        int best = 0, best_a = 0, best_b = 0;
+        for (int a = 0; a < GRID; a++) for (int b = 0; b < GRID; b++) {
+            bool near = !many[a][b];
+            for (int k = 0; k < g_t.places; k++) near |= abs(a - at_a[k]) <= 1 && abs(b - at_b[k]) <= 1;
+            if (near) continue;
+            int weight = many[a][b];
+            for (int u = a - 1; u <= a + 1; u++) for (int v = b - 1; v <= b + 1; v++) if (u >= 0 && u < GRID && v >= 0 && v < GRID) weight += many[u][v];
+            if (weight > best) { best = weight; best_a = a; best_b = b; }
+        }
+        if (!best) break;
+        at_a[g_t.places] = best_a; at_b[g_t.places] = best_b;
+        g_t.x[g_t.places] = x[best_a][best_b] / (float)many[best_a][best_b];
+        g_t.z[g_t.places] = z[best_a][best_b] / (float)many[best_a][best_b];
+        g_t.places++;
+    }
+    for (int k = 1; k < g_t.places - 1; k++) {   // each time the nearest one left
+        int near = k;
+        for (int i = k + 1; i < g_t.places; i++)
+            if (hypotf(g_t.x[i] - g_t.x[k - 1], g_t.z[i] - g_t.z[k - 1]) < hypotf(g_t.x[near] - g_t.x[k - 1], g_t.z[near] - g_t.z[k - 1])) near = i;
+        const float was_x = g_t.x[k], was_z = g_t.z[k];
+        g_t.x[k] = g_t.x[near]; g_t.z[k] = g_t.z[near]; g_t.x[near] = was_x; g_t.z[near] = was_z;
+    }
 }
+void tour_arrived(void) { if (g_t.on && g_legs[g_t.leg].moving && g_t.places) g_t.next = (g_t.next + 1) % g_t.places; }
 bool tour_frame(int width, TourStep *s) {
     *s = (TourStep){ 0 };
     const uint64_t now = plat_us();
@@ -94,9 +137,13 @@ bool tour_frame(int width, TourStep *s) {
         if (++g_t.leg == LEGS) { g_t.on = false; tell(); return false; }
         l = &g_legs[g_t.leg];
     }
-    s->x = l->x * (float)width * seconds;
-    s->y = l->y * (float)width * seconds;
     s->far = l->far;
-    if (!g_t.leg) middle(s);
+    if (!g_t.leg && !g_t.places) find_places();  // (the town's buildings are known once it has been drawn)
+    if (g_t.places) {
+        s->to_place = true;
+        s->most = !g_t.leg ? 0 : l->moving ? SPEED * (float)width * seconds : -1;
+        if (s->most >= 0) { s->place_x = g_t.x[g_t.next]; s->place_z = g_t.z[g_t.next]; }
+        else s->to_place = false;                // standing
+    }
     return true;
 }

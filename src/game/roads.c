@@ -163,10 +163,12 @@ static int roads_in(const Block *b) {
 }
 
 // ---- how it all was the last time ---------------------------------------------------------------------------------------------
-enum { MAPS = 10, MOST_CHANGED = 48 };
+// COPY: the place of the eleventh map, the copy on which a road is laid before it is accepted. It is the same one from step to step, so it
+// is remembered like the ten.
+enum { MAPS = 10, COPY = MAPS, MOST_CHANGED = 48 };
 typedef struct { uint32_t flags, kinds, ids; } Was;                           // flags: of its pieces, as one number; ids: whose building is on each, the same way
 typedef struct { const void *b, *skin, *kind; int32_t turned; int16_t row, column, rows, columns; } Stood;                        // in corners
-static struct { const Map *m; Was *block; int blocks, left, top; Block **at; uint32_t areas; bool good; } g_was[MAPS];
+static struct { const Map *m; Was *block; int blocks, left, top; Block **at; uint32_t areas; bool good; } g_was[MAPS + 1];
 static struct { Stood *now, *before; int n, room; bool good; } g_stood;
 static struct { Stood at[MOST_CHANGED * 2]; int n; } g_changed;               // the places that changed
 static bool g_round_is_whole;                    // a whole round of the game's is going on: all is written down
@@ -203,6 +205,7 @@ static Was *room_for(int i, const Map *m) {       // to write down what its bloc
 }
 
 static bool update_one(Map *m);
+static void remember_copy(Map *m);
 static unsigned g_round;                         // goes up with each time that all buildings are looked at. 0: nobody does
 static unsigned next_round(void) {
     static unsigned rounds;
@@ -221,6 +224,7 @@ static void mark_kinds(Map *m, int buildings) {
         if (!round) g_round = next_round();
         g_mark_kinds(m, buildings);
         g_round = round;
+        if (i < 0 && !round) remember_copy(m);
         work_end(WORK_MAPS, from, 0);
         return;
     }
@@ -376,6 +380,7 @@ static bool look_at_buildings(void) {
     g_stood.before = old;
     g_stood.n = n;
     g_stood.good = true;
+    if (!good || g_changed.n) g_was[COPY].good = false;       // (the copy may still have what was there before)
     return good;
 }
 
@@ -459,6 +464,26 @@ static void update_map(int i, Map *m) {
     for (int k = 0; any && k < g_stood.n; k++) if (over_changed(m, &g_stood.now[k])) put_again(m, &g_stood.now[k]);
     for (int k = 0; k < all; k++) if (g_anew[k] && m->block[k]) was[k].ids = ids_of(m->block[k]);
 }
+// What the road that is being laid costs. The tool asks in every frame, and the game copies a whole map to find out: half of the tool's time,
+// with nothing changed. The answer is kept until a piece of the map is other, or one of the ten maps was made again.
+static unsigned g_maps_made;                     // goes up whenever a map is made: the real ones are part of the price as well
+static int (*g_price)(const Map *, const void *);
+static int road_price(const Map *m, const void *style) {
+    static struct { const Map *m; const void *style; unsigned made; uint32_t pieces; int price; bool good; } last;
+    if (!known(m)) return g_price(m, style);
+    uint32_t pieces = 2166136261u;
+    const int all = m->across * m->down;
+    for (int k = 0; k < all; k++) {
+        const Block *b = m->block[k], *soon = m->block[k + AHEAD < all ? k + AHEAD : k];
+        if (soon) for (int i = 0; i < 4; i++) __builtin_prefetch(soon->piece[i]);
+        if (b) pieces = (pieces ^ flags_of(b)) * 16777619u;
+    }
+    if (!last.good || last.m != m || last.style != style || last.made != g_maps_made || last.pieces != pieces) {
+        last.price = g_price(m, style);
+        last.m = m; last.style = style; last.made = g_maps_made; last.pieces = pieces; last.good = true;
+    }
+    return last.price;
+}
 static void **object(uint32_t code, uint32_t number) { return (void **)(g_base + code + 8 + *(const uint32_t *)(g_base + number)); }           // as the game's code finds it
 static bool g_after_known;
 static void after(bool all) {                    // what the game does when they are ready
@@ -466,9 +491,30 @@ static void after(bool all) {                    // what the game does when they
     if (paths) ((void (*)(void *))(g_base + 0xf0a64cu))(paths);
     if (all && events) ((void (*)(void *, int, int))(g_base + 0xea9b58u))(events, 193, 0);
 }
+// What the copy is like, after the game made it whole
+static void remember_copy(Map *m) {
+    g_was[COPY].good = false;
+    if (!known(m) || m->over) return;
+    Was *was = room_for(COPY, m);
+    if (!was) return;
+    const Pictures p = { PICTURES(m, 1), PICTURES(m, 2) };
+    for (int by = 0; by < m->down; by++)
+        for (int bx = 0; bx < m->across; bx++) {
+            const int k = by * m->across + bx;
+            const Block *b = m->block[k];
+            if (b) was[k] = (Was){ flags_of(b), kinds_in(m, &p, bx, by), ids_of(b) };
+        }
+    g_was[COPY].good = true;
+    g_was[COPY].m = m;
+    g_was[COPY].left = m->left;
+    g_was[COPY].top = m->top;
+    g_was[COPY].at = m->block;
+    g_was[COPY].areas = areas_of(m);
+}
 static bool update_one(Map *m) {
-    const int i = number_of(m);
-    if (!g_after_known || i < 0 || !can_update(i, m)) return false;
+    int i = number_of(m);
+    if (i < 0) i = COPY;
+    if (!g_after_known || !can_update(i, m)) return false;
     g_changed.n = 0;
     // (what stands elsewhere now is still to be done for the other maps: so it is only noticed here, and all are made anew at the next round)
     if (!look_at_buildings() || g_changed.n) { g_stood.good = false; return false; }
@@ -514,6 +560,7 @@ uint32_t roads_sum(void) {                       // of everything in all maps
 }
 static void make_maps(int all) {
     if (g_waits) { g_waiting++; return; }
+    g_maps_made++;
     uint64_t from = work_begin();
     const bool part = all && update_all();
     LOGD("roads", "%s: %d places changed, %u us", part ? "in part" : "all", g_changed.n, (unsigned)(plat_us() - from));
@@ -540,7 +587,8 @@ static const struct { uint32_t at, code[3]; void *ours, **theirs; } g_places[] =
     { 0x105aca0u, { 0xe92d4c70u, 0xe28db010u, 0xe24dd020u }, (void *)make_maps, (void **)&g_make_maps },
     { 0x10707c4u, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u }, (void *)mark_kinds, (void **)&g_mark_kinds },
     { 0x106f5f0u, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u }, (void *)put_building, (void **)&g_put_building },
-    { 0x100a140u, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd02cu }, (void *)move_list, (void **)&g_move_list } };
+    { 0x100a140u, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd02cu }, (void *)move_list, (void **)&g_move_list },
+    { 0x5d3fb8u, { 0xe92d4830u, 0xe28db008u, 0xe24dd0b8u }, (void *)road_price, (void **)&g_price } };
 enum { PLACES = sizeof g_places / sizeof *g_places };
 
 void roads_apply(const SoModule *m) {

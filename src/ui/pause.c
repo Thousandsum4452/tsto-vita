@@ -1,8 +1,11 @@
 // See pause.h.
 #include "pause.h"
+#include "pictures.h"
 #include "../core/settings.h"
 #include "../game/donuts.h"
 #include "../game/events.h"
+#include "../game/language.h"
+#include "../game/options.h"
 #include "../game/size.h"
 #include "../game/tour.h"
 #include <stdio.h>
@@ -18,19 +21,23 @@ static const char *const g_sizes[SIZES] = { "normal", "bigger", "big", "very big
 static int look_set(void) { const int k = settings_number("menu-look", 0); return k < 0 || k >= UI_LOOKS ? 0 : k; }
 
 // What can be in a row of MAIN, CHEATS and VIDEO, with its sign. Before a town is open only those that make sense there
-enum { GO_ON, BACK, TO_CHEATS, TO_CONTROLS, TO_VIDEO, LOOK, OTHER_TOWN, CLOSE, GET_DONUTS, WHICH_EVENT, PICTURE, PERFORMANCE, SIZE, FPS, TEST, ITEMS };
-static const uint8_t g_signs[ITEMS] = { UI_GO_ON, UI_GO_ON, UI_CHEATS, UI_CONTROLS, UI_VIDEO, UI_LOOK, UI_TOWN, UI_CLOSE, UI_DONUT, UI_EVENT, UI_PICTURE, UI_GO_ON, UI_SIZE, UI_FPS, UI_GO_ON };
+enum { GO_ON, BACK, TO_CHEATS, TO_CONTROLS, TO_VIDEO, LOOK, OTHER_TOWN, CLOSE, GET_DONUTS, WHICH_EVENT, PICTURE, PERFORMANCE, SIZE, FPS, TEST, TO_CUSTOM, LOADING, TO_GAME, WHICH_LANGUAGE, MUSIC, EFFECTS, ASKS, ITEMS };
+static const uint8_t g_signs[ITEMS] = { UI_GO_ON, UI_GO_ON, UI_CHEATS, UI_CONTROLS, UI_VIDEO, UI_LOOK, UI_TOWN, UI_CLOSE, UI_DONUT, UI_EVENT, UI_PICTURE, UI_GO_ON, UI_SIZE, UI_FPS, UI_GO_ON, UI_PICTURE, UI_PICTURE, UI_TIPS, UI_TIPS, UI_GO_ON, UI_GO_ON, UI_DONUT };
 static bool g_before;                            // no town is open yet
-typedef enum { MAIN, CHEATS, VIDEO, WITH_ITEMS, EVENT = WITH_ITEMS, CONTROLS, STICKS, RESTART, PAGES } PageName;
+typedef enum { MAIN, CHEATS, VIDEO, CUSTOM, GAME, WITH_ITEMS, EVENT = WITH_ITEMS, CONTROLS, STICKS, RESTART, LOADING_PICTURES, LANGUAGE, PAGES } PageName;
+enum { GAMES_OWN, RANDOM, FIRST_PICTURE };       // the rows of LOADING_PICTURES
+static PictureName g_names[PICTURES_MOST];
+static int g_names_n;
 static uint8_t g_items[WITH_ITEMS][ITEMS];       // what is in which row
 enum { SCREEN, TIPS, TO_STICKS, WAYS, FIXED = WAYS + PAD_WAYS };             // the first rows of CONTROLS: two settings, a page of its own; then sticks and D-pad, on or off
 enum { SLIDERS = 4, SWAPPED = SLIDERS, STICKS_USUAL, STICK_ROWS };           // the rows of STICKS
-_Static_assert((int)STICK_STEPS == (int)UI_STEPS, "a slider has as many steps as a stick");
+_Static_assert((int)VOLUME_STEPS == (int)UI_STEPS, "a slider has as many steps as a volume");
 static UiView g_view[PAGES];
 static PageName g_page;
 static struct { int event; bool sharp; } g_began;
 static int g_donuts;
 static bool g_waits;                             // for the new button of the row that is picked in CONTROLS
+static bool g_no_language;                       // one was asked for whose files aren't there
 
 static void row(PageName p, int i, const char *text, const char *value) {
     snprintf(g_view[p].row[i].text, sizeof g_view[p].row[i].text, "%s", text);
@@ -81,7 +88,7 @@ const char *pause_tip(unsigned n) {              // what the buttons do, one aft
         if (pad_way(WAY_POINTER)) return stick_of(WAY_POINTER) ? UI_RIGHT_STICK " moves a pointer to anywhere else." : UI_LEFT_STICK " moves a pointer to anywhere else.";
     }
 }
-static bool needs_restart(void) { return sharp_set() != g_began.sharp || events_chosen() != g_began.event; }
+static bool needs_restart(void) { return sharp_set() != g_began.sharp || events_chosen() != g_began.event || language_now() != language_started(); }
 
 static void item(PageName p, int what, const char *text, const char *value) {
     UiView *v = &g_view[p];
@@ -102,6 +109,7 @@ static void fill(void) {                         // the rows, as things are now
     item(MAIN, TO_CONTROLS, "Controls", "buttons, sticks, tips");
     item(MAIN, TO_VIDEO, "Video", "picture, speed, size");
     item(MAIN, LOOK, "Menu look", player_look_name(look_set()));
+    item(MAIN, TO_GAME, "Game", "sound, language");
     if (!g_before) { item(MAIN, OTHER_TOWN, "Another town", "saves this one"); item(MAIN, CLOSE, "Save and close", ""); }
     g_view[MAIN].main = true;
     g_view[MAIN].title = g_before ? "Options" : "Paused";
@@ -122,9 +130,48 @@ static void fill(void) {                         // the rows, as things are now
     item(VIDEO, SIZE, "The game's buttons", g_sizes[size_chosen()]);
     item(VIDEO, FPS, "Frame counter", settings_number("show-fps", 0) ? "on" : "off");
     if (!g_before) item(VIDEO, TEST, "Speed test", *tour_result() ? tour_result() : "a minute");
+    item(VIDEO, TO_CUSTOM, "Customization", "loading pictures");
     g_view[VIDEO].icon = UI_VIDEO;
     g_view[VIDEO].title = "Video";
     g_view[VIDEO].hint = later ? later : change;
+
+    static const char *const sounds[2] = { "Music", "Sound effects" };
+    for (int i = SOUND_MUSIC; i <= SOUND_EFFECTS; i++) {
+        snprintf(text, sizeof text, "%d%%", (options_volume(i) * 100 + VOLUME_STEPS / 2) / VOLUME_STEPS);
+        g_view[GAME].row[g_view[GAME].n].slider = 1 + options_volume(i);
+        item(GAME, MUSIC + i, sounds[i], text);
+    }
+    item(GAME, ASKS, "Confirm donut spend", options_asks() ? "on" : "off");
+    item(GAME, WHICH_LANGUAGE, "Language", language_name(language_now()));
+    g_view[GAME].icon = UI_TIPS;
+    g_view[GAME].title = "Game";
+    g_view[GAME].hint = later ? later : UI_CROSS " choose      " UI_CIRCLE " back";
+
+    for (int i = 0; i < LANGUAGES; i++) row(LANGUAGE, i, language_name(i), i == language_now() ? "chosen" : language_there(i) ? "ready" : "not installed");
+    g_view[LANGUAGE].n = LANGUAGES;
+    g_view[LANGUAGE].icon = UI_TIPS;
+    g_view[LANGUAGE].title = "Language";
+    g_view[LANGUAGE].hint = g_no_language ? "Not installed: put its files in the dlc folder first." : UI_CROSS " choose      " UI_CIRCLE " back";
+
+    const char *picture = pictures_chosen();
+    item(CUSTOM, LOADING, "Loading pictures", !*picture ? "game's own" : !strcmp(picture, "random") ? "random" : picture);
+    g_view[CUSTOM].icon = UI_PICTURE;
+    g_view[CUSTOM].title = "Customization";
+    g_view[CUSTOM].hint = UI_CROSS " choose      " UI_CIRCLE " back";
+
+    UiView *p = &g_view[LOADING_PICTURES];
+    row(LOADING_PICTURES, GAMES_OWN, "Game's own", !*picture ? "chosen" : "");
+    row(LOADING_PICTURES, RANDOM, "Random", !strcmp(picture, "random") ? "chosen" : "");
+    for (int i = 0; i < g_names_n; i++) {
+        row(LOADING_PICTURES, FIRST_PICTURE + i, g_names[i], !strcmp(picture, g_names[i]) ? "chosen" : "");
+        char *dot = strrchr(p->row[FIRST_PICTURE + i].text, '.');
+        if (dot) *dot = 0;
+    }
+    p->n = FIRST_PICTURE + g_names_n;
+    p->icon = UI_PICTURE;
+    p->title = "Loading pictures";
+    p->preview = g_page == LOADING_PICTURES && p->at >= FIRST_PICTURE ? pictures_preview(g_names[p->at - FIRST_PICTURE]) : NULL;
+    p->hint = g_names_n ? "Seen from the next start of the app on." : "PNG or JPG files go into customization/loading-pictures";
 
     int n = 0;
     for (; n < events_count() && n < UI_ROWS; n++) row(EVENT, n, events_name(n), n == chosen ? "chosen" : now && !strcmp(now, events_name(n)) ? "on now" : "");
@@ -158,6 +205,7 @@ static void fill(void) {                         // the rows, as things are now
         snprintf(text, sizeof text, "%d%%", stick_percent(i % 2, (StickSetting)(i / 2)));
         row(STICKS, i, names[i], text);
         g_view[STICKS].row[i].slider = 1 + stick_step(i % 2, (StickSetting)(i / 2));
+        g_view[STICKS].row[i].steps = stick_steps((StickSetting)(i / 2));
     }
     row(STICKS, SWAPPED, "Swap the sticks", sticks_swapped() ? "yes" : "no");
     row(STICKS, STICKS_USUAL, "All as at first", "");
@@ -184,7 +232,7 @@ static void remember_start(void) {
     g_began.event = events_chosen();
 }
 void pause_town_opens(void) { remember_start(); g_began.event = events_chosen(); }
-bool pause_starts_anew(void) { remember_start(); return sharp_set() != g_began.sharp; }
+bool pause_starts_anew(void) { remember_start(); return sharp_set() != g_began.sharp || language_now() != language_started(); }
 
 static void open(bool before) {
     memset(g_view, 0, sizeof g_view);
@@ -193,6 +241,7 @@ static void open(bool before) {
     g_page = MAIN;
     g_donuts = 0;
     g_waits = false;
+    g_no_language = false;
     fill();
 }
 void pause_open(void) { open(false); }
@@ -205,11 +254,15 @@ static PauseAnswer press_item(unsigned in) {
     UiView *v = &g_view[g_page];
     const bool yes = in & UI_IN_YES, sideways = in & (UI_IN_LEFT | UI_IN_RIGHT);
     if (in & (UI_IN_BACK | UI_IN_START)) {
-        if (g_page != MAIN) { g_page = MAIN; return PAUSE_STAYS; }
+        if (g_page != MAIN) { g_page = g_page == CUSTOM ? VIDEO : MAIN; return PAUSE_STAYS; }
         v->at = 0;
     } else if (!yes && !sideways) return PAUSE_STAYS;
     const int what = g_items[g_page][v->at];
     switch (what) {
+    case MUSIC: case EFFECTS:
+        if (sideways) options_set_volume(what - MUSIC, options_volume(what - MUSIC) + (in & UI_IN_RIGHT ? 1 : -1));
+        return PAUSE_STAYS;
+    case ASKS: options_set_asks(!options_asks()); return PAUSE_STAYS;
     case PICTURE: turn("full-picture", sharp_set()); return PAUSE_STAYS;
     case PERFORMANCE: turn("performance", settings_number("performance", 1) != 0); return PAUSE_STAYS;
     case SIZE: size_choose((size_chosen() + (in & UI_IN_LEFT ? SIZES - 1 : 1)) % SIZES); return PAUSE_STAYS;
@@ -227,6 +280,14 @@ static PauseAnswer press_item(unsigned in) {
     case TO_CHEATS: g_page = CHEATS; g_view[CHEATS].at = 0; return PAUSE_STAYS;
     case TO_VIDEO: g_page = VIDEO; g_view[VIDEO].at = 0; return PAUSE_STAYS;
     case TO_CONTROLS: g_page = CONTROLS; g_view[CONTROLS].at = 0; return PAUSE_STAYS;
+    case TO_CUSTOM: g_page = CUSTOM; g_view[CUSTOM].at = 0; return PAUSE_STAYS;
+    case TO_GAME: g_page = GAME; g_view[GAME].at = 0; return PAUSE_STAYS;
+    case WHICH_LANGUAGE: g_page = LANGUAGE; g_view[LANGUAGE].at = language_now(); g_no_language = false; return PAUSE_STAYS;
+    case LOADING:
+        g_names_n = pictures_list(g_names);
+        g_page = LOADING_PICTURES;
+        g_view[LOADING_PICTURES].at = 0;
+        return PAUSE_STAYS;
     case WHICH_EVENT: g_page = EVENT; g_view[EVENT].at = events_chosen(); return PAUSE_STAYS;
     case GET_DONUTS: if (donuts_give(DONUTS)) g_donuts += DONUTS; return PAUSE_STAYS;
     case OTHER_TOWN: settings_set_number("ask-town", 1); return PAUSE_RESTARTS;
@@ -252,27 +313,39 @@ PauseAnswer pause_press(unsigned in, int where) {
     UiView *v = &g_view[g_page];
     if (g_waits) { if (in || where != UI_NOTHING) { g_waits = false; fill(); } return PAUSE_STAYS; }
     if (where <= UI_SLIDER) {                    // a finger on a slider
-        const int i = (UI_SLIDER - where) / 16;
-        if (g_page != STICKS || i >= SLIDERS) return PAUSE_STAYS;
+        const int i = (UI_SLIDER - where) / UI_SLIDER_ROW;
+        const int to = (UI_SLIDER - where) % UI_SLIDER_ROW;
+        if (g_page == GAME && i <= SOUND_EFFECTS) options_set_volume(i, to);
+        else if (g_page == STICKS && i < SLIDERS) stick_set(i % 2, (StickSetting)(i / 2), to);
+        else return PAUSE_STAYS;
         v->at = i;
-        stick_set(i % 2, (StickSetting)(i / 2), (UI_SLIDER - where) % 16);
         fill();
         return PAUSE_STAYS;
     }
     if (where != UI_NOTHING) in |= ui_from_touch(v, where);
     if (!in) return PAUSE_STAYS;
-    if (ui_move(v, in)) { if (g_page == STICKS || g_page == CONTROLS) fill(); return PAUSE_STAYS; }                         // (each row has its own line of help)
+    if (ui_move(v, in)) { g_no_language = false; if (g_page == LANGUAGE || g_page == STICKS || g_page == CONTROLS || g_page == LOADING_PICTURES) fill(); return PAUSE_STAYS; }                         // (each row has its own line of help)
     PauseAnswer answer = PAUSE_STAYS;
     if (g_page < WITH_ITEMS) answer = press_item(in);
     else if (g_page == RESTART) { if (in & (UI_IN_YES | UI_IN_BACK)) answer = (in & UI_IN_YES) && v->at == 1 ? PAUSE_RESTARTS : PAUSE_GOES_ON; }
-    else if (in & (UI_IN_BACK | UI_IN_START)) g_page = g_page == STICKS ? CONTROLS : g_page == EVENT ? CHEATS : MAIN;
+    else if (in & (UI_IN_BACK | UI_IN_START)) g_page = g_page == LANGUAGE ? GAME : g_page == STICKS ? CONTROLS : g_page == EVENT ? CHEATS : g_page == LOADING_PICTURES ? CUSTOM : MAIN;
     else if (g_page == STICKS) press_sticks(in, v->at);
+    else if (g_page == LANGUAGE) {
+        if (in & UI_IN_YES) {
+            g_no_language = !language_choose(v->at);
+            if (!g_no_language) {
+                g_page = !g_before && needs_restart() ? RESTART : GAME;
+                g_view[RESTART].at = 0;
+            }
+        }
+    }
     else if (g_page == CONTROLS && v->at <= TIPS) {
         if (!(in & (UI_IN_YES | UI_IN_LEFT | UI_IN_RIGHT))) return PAUSE_STAYS;
         if (v->at == SCREEN) pad_cross_want(!pad_cross_wanted()); else turn("tips", settings_number("tips", 1) != 0);
     }
     else if (in & UI_IN_YES) {
         if (g_page == EVENT) { events_choose(v->at); g_page = CHEATS; }
+        else if (g_page == LOADING_PICTURES) { pictures_choose(v->at == GAMES_OWN ? "" : v->at == RANDOM ? "random" : g_names[v->at - FIRST_PICTURE]); g_page = CUSTOM; }
         else if (v->at == TO_STICKS) { g_page = STICKS; g_view[STICKS].at = 0; }
         else if (v->at == v->n - 1) pad_choose_usual();
         else if (v->at >= FIXED) g_waits = true;

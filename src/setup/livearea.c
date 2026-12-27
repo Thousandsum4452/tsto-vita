@@ -8,6 +8,7 @@
 // over the system can't change its bubble, so that picture is only laid ready in the data folder.
 #include "livearea.h"
 #include "zip.h"
+#include "../ui/pictures.h"
 #include "../core/log.h"
 #include "../core/settings.h"
 #include "../platform/platform.h"
@@ -23,6 +24,9 @@ enum { W = 840, H = 500, GATE_W = 280, GATE_H = 158, BUBBLE = 128, DONUT = 104, 
 // The room for the letters: in the box in the middle of the page, above its start button. Measured on a Vita: the inner side of the box is at x 285 to 555 and
 // y 143 to 295, the button at x 356 to 485 and y 256 to 286. (Three pictures of the system hang over the upper edge of the page, x 275 to 569, down to y 65.)
 enum { ROOM_X = 290, ROOM_Y = 147, ROOM_W = 260, ROOM_H = 105 };
+
+static char g_own[500];                           // the user's loading picture, when one is picked by name
+static const char *g_name = "";
 
 typedef struct { uint8_t *file, *pixels; int pitch, left, top, w, h; } Splash;          // where its first pixel to be seen is and where the last (w, h): without the empty room
 
@@ -247,23 +251,31 @@ bool livearea_make(const char *dir) {
     static const char page[] = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<livearea style=\"a1\" format-ver=\"01.00\" content-rev=\"2\">\n"
         "  <livearea-background>\n    <image>bg.png</image>\n  </livearea-background>\n  <gate>\n    <startup-image>startup.png</startup-image>\n  </gate>\n</livearea>\n";
     char path[400];
-    Zip z;
-    Splash town, letters;
-    snprintf(path, sizeof path, "%s/app/files/core/core-splashes-small/1", plat_data_dir());
-    if (!zip_open(&z, path)) return false;
     uint8_t *picture = calloc(W * H, 3);
-    // The left part of Springfield, with the finger at the right, and the letters in the box with the start button
-    bool ok = splash_read(&town, &z, "splashscreen.rgb") && picture;
-    if (ok) put(picture, W, H, &town, 0, 0, (float)(town.h - 4) / H, 0, 0, W, H);  // (its last rows are half empty)
-    free(town.file);
-    ok = splash_read(&letters, &z, "lang_en.rgb") && ok;
-    if (ok) {
-        const float wide = (float)(letters.w - letters.left), high = (float)(letters.h - letters.top), scale = wide / ROOM_W > high / ROOM_H ? wide / ROOM_W : high / ROOM_H;
-        const int w = (int)(wide / scale + 0.5f), h = (int)(high / scale + 0.5f);
-        put(picture, W, H, &letters, (float)letters.left, (float)letters.top, scale, ROOM_X + (ROOM_W - w) / 2, ROOM_Y + (ROOM_H - h) / 2, w, h);
+    bool ok = false;
+    uint32_t *own = *g_own ? malloc((size_t)W * H * 4) : NULL;
+    if (picture && own && pictures_fill(g_own, own, W, H)) {                 // the user's own picture, as it is
+        for (size_t i = 0; i < (size_t)W * H; i++) for (int k = 0; k < 3; k++) picture[i * 3 + (size_t)k] = (uint8_t)(own[i] >> (8 * k));
+        ok = true;
+    } else {
+        Zip z;
+        Splash town, letters;
+        snprintf(path, sizeof path, "%s/app/files/core/core-splashes-small/1", plat_data_dir());
+        if (!zip_open(&z, path)) { free(picture); free(own); return false; }
+        // The left part of Springfield, with the finger at the right, and the letters in the box with the start button
+        ok = splash_read(&town, &z, "splashscreen.rgb") && picture;
+        if (ok) put(picture, W, H, &town, 0, 0, (float)(town.h - 4) / H, 0, 0, W, H);  // (its last rows are half empty)
+        free(town.file);
+        ok = splash_read(&letters, &z, "lang_en.rgb") && ok;
+        if (ok) {
+            const float wide = (float)(letters.w - letters.left), high = (float)(letters.h - letters.top), scale = wide / ROOM_W > high / ROOM_H ? wide / ROOM_W : high / ROOM_H;
+            const int w = (int)(wide / scale + 0.5f), h = (int)(high / scale + 0.5f);
+            put(picture, W, H, &letters, (float)letters.left, (float)letters.top, scale, ROOM_X + (ROOM_W - w) / 2, ROOM_Y + (ROOM_H - h) / 2, w, h);
+        }
+        free(letters.file);
+        zip_close(&z);
     }
-    free(letters.file);
-    zip_close(&z);
+    free(own);
 
     static uint8_t colors[COLORS][3];
     snprintf(path, sizeof path, "%s/bg.png", dir);
@@ -307,9 +319,13 @@ static void *work(void *unused) {
 void livearea_prepare(void) {
     // Installing the app anew brings our own picture back, so what is kept is which installed app it was done for
     g_app = plat_app_stamp();
-    if (step() != NOTHING || settings_number("home-picture", 0) == g_app + MADE) return;
+    static char one[500];
+    g_name = pictures_one(one, sizeof one) ? strrchr(one, '/') + 1 : "";
+    const bool same = !strcmp(settings_get("home-picture-of", ""), g_name);
+    if (step() != NOTHING || (settings_number("home-picture", 0) == g_app + MADE && same)) return;
+    snprintf(g_own, sizeof g_own, "%s", *g_name ? one : "");
     snprintf(g_dir, sizeof g_dir, "%s/app/livearea", plat_data_dir());
-    g_answer = settings_number("home-picture-made", 0);
+    g_answer = same ? settings_number("home-picture-made", 0) : 0;         // (0: the page is made again)
     g_begun = plat_ms();
     next_step(MAKES);
     pthread_t t;
@@ -325,6 +341,7 @@ bool livearea_frame(void) {
     const Step now = step();
     if (now == WAS_MADE) {
         settings_set_number("home-picture-made", MADE);
+        settings_set("home-picture-of", g_name);
         settings_set_number("home-picture", g_app + MADE);
         next_step(IS_NOTED);
     } else if (now == NO_PICTURE) {

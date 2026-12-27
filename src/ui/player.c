@@ -124,8 +124,9 @@ static bool has_dock(const UiView *v) { return g->window && v->n && (v->main || 
 // ---- sliders ---------------------------------------------------------------------------------------------------------------------
 enum { SLIDER = 126, SLIDER_VALUE = 62 };        // how wide: it, and the number behind it
 static int slider_x(int right) { return right - SLIDER_VALUE - SLIDER; }
-static void slider(int x, int y, int step, bool on) {                        // y: its middle
-    const int at = x + step * SLIDER / UI_STEPS;
+static int steps_of(const UiView *v, int row) { return v->row[row].steps ? v->row[row].steps : UI_STEPS; }
+static void slider(int x, int y, int step, int steps, bool on) {             // y: its middle
+    const int at = x + step * SLIDER / steps;
     box(x - 3, y - 6, SLIDER + 6, 12, 6, INK, INK);
     box(x - 1, y - 4, SLIDER + 2, 8, 4, g->trough, g->trough);
     if (at > x + 4) box(x - 1, y - 4, at - x, 8, 4, g->pick_top, on ? WHITE : g->pick_end);
@@ -135,7 +136,13 @@ static void slider(int x, int y, int step, bool on) {                        // 
 
 // ---- the list ----------------------------------------------------------------------------------------------------------------
 static void list(const UiView *v) {
-    const Area s = g->screen;
+    Area s = g->screen;
+    if (v->preview) {                            // the list makes room for it
+        s.w -= UI_PREVIEW_W + 16;
+        const int x = s.x + s.w + 4, y = s.y + g->head + 8;
+        box(x - 3, y - 3, UI_PREVIEW_W + 6, UI_PREVIEW_H + 6, 6, INK, INK);
+        draw_picture(&g_to, &(Sprite){ v->preview, UI_PREVIEW_W, UI_PREVIEW_H }, x, y);
+    }
     const int first = first_shown(v), h = row_h(), bar = v->n > g->shown ? 12 : 0;
     int y = s.y + g->head;
     const bool signs = g->tile && (v->row[0].icon || (g_tiles && v->row[0].game_icon));
@@ -153,7 +160,7 @@ static void list(const UiView *v) {
         const uint32_t *own = signs ? tile_of(v->row[i].game_icon ? v->row[i].game_icon : v->row[i].icon) : NULL;
         if (own) draw_picture(&g_to, &(Sprite){ own, UI_TILE_W, UI_TILE_H }, s.x + 12, y + (h - UI_TILE_H) / 2);
         else if (signs) sign("tile", v->row[i].icon, s.x + 14 + tile_w() / 2, y + h / 2);
-        if (v->row[i].slider) { slider(slider_x(right), y + h / 2, v->row[i].slider - 1, on); wide = SLIDER_VALUE; text(SMALL_TEXT, right - draw_width(SMALL_TEXT, v->row[i].value), y, h, v->row[i].value, on ? (g->window ? INK : WHITE) : g->soft, wide); wide += SLIDER + 6; }
+        if (v->row[i].slider) { slider(slider_x(right), y + h / 2, v->row[i].slider - 1, steps_of(v, i), on); wide = SLIDER_VALUE; text(SMALL_TEXT, right - draw_width(SMALL_TEXT, v->row[i].value), y, h, v->row[i].value, on ? (g->window ? INK : WHITE) : g->soft, wide); wide += SLIDER + 6; }
         else if (wide) text(SMALL_TEXT, right - wide, y, h, v->row[i].value, on ? (g->window ? INK : WHITE) : g->soft, wide);
         if (on && g->window) outlined(BIG_TEXT, left, y, h, v->row[i].text, right - wide - 12 - left);
         else text(BIG_TEXT, left, y, h, v->row[i].text, on ? WHITE : g->ink, right - wide - 12 - left);
@@ -235,13 +242,12 @@ static void window(const UiView *v) {
     if (at >= 0) sign("dockbig", g_dock.icon[at], dock_x(at, at), DOCK_FOOT - DOCK_BIG / 2 - 5);
 }
 
-void player_draw(uint32_t *picture, const uint32_t *back, const UiView *v, int lower) {
+static void draw_on(uint32_t *picture, int height, const UiView *v, int lower) {
     Sprite player = draw_sprite("back");
     if (!player.pixels) player = draw_sprite("player");
-    memcpy(picture, back, UI_W * UI_H * 4);
     g_flows = false;
     if (!player.pixels || lower >= UI_H) return;
-    g_to = (Canvas){ picture, UI_W, UI_W, UI_H, lower };
+    g_to = (Canvas){ picture, UI_W, UI_W, height, lower };
     draw_picture(&g_to, &player, g->x, g->y);
     const Sprite cable = { player.pixels, player.w, 1 };
     if (!g->window) for (int y = -lower; y < 0; y++) draw_picture(&g_to, &cable, g->x, y);       // (above it there is more of the cable)
@@ -278,6 +284,55 @@ void player_draw(uint32_t *picture, const uint32_t *back, const UiView *v, int l
     if (v->hint && v->n) middle(SMALL_TEXT, f, v->hint, g->window ? INK : g->soft, f.w - 16);
 }
 
+void player_draw(uint32_t *picture, const uint32_t *back, const UiView *v, int lower) {
+    memcpy(picture, back, UI_W * UI_H * 4);
+    draw_on(picture, UI_H, v, lower);
+}
+
+static struct { uint16_t from, to; } g_drawn[UI_LAYER_H];     // the part of each row of the layer that isn't empty
+static bool g_cable;                             // above the player there is more of its cable
+// Drawn over black and over white: what is the same was covered, what differs by 255 is empty, and in between is how much of `back` shows through
+void player_layer(uint32_t *layer, uint32_t *spare, const UiView *v) {
+    memset(layer, 0, UI_W * UI_LAYER_H * 4);
+    memset(spare, 0xff, UI_W * UI_LAYER_H * 4);
+    draw_on(layer, UI_LAYER_H, v, 0);
+    draw_on(spare, UI_LAYER_H, v, 0);
+    g_cable = !g->window;
+    for (int y = 0; y < UI_LAYER_H; y++) {
+        uint32_t *row = layer + y * UI_W;
+        const uint32_t *white = spare + y * UI_W;
+        int from = UI_W, to = 0;
+        for (int x = 0; x < UI_W; x++) {
+            int through = (int)(white[x] >> 8 & 0xff) - (int)(row[x] >> 8 & 0xff);
+            through = through < 0 ? 0 : through > 255 ? 255 : through;
+            const uint32_t a = 255u - (uint32_t)through;
+            row[x] = a << 24 | (a ? row[x] & 0xffffff : 0);
+            if (a) { if (x < from) from = x; to = x + 1; }
+        }
+        g_drawn[y].from = (uint16_t)(from < to ? from : 0);
+        g_drawn[y].to = (uint16_t)to;
+    }
+}
+void player_slide(uint32_t *out, const uint32_t *back, const uint32_t *layer, int lower) {
+    for (int y = 0; y < UI_H; y++, out += UI_W, back += UI_W) {
+        int k = y - lower;
+        if (k < 0 && g_cable) k = 0;
+        if (lower >= UI_H || k < 0 || k >= UI_LAYER_H || !g_drawn[k].to) { memcpy(out, back, UI_W * 4); continue; }
+        const uint32_t *top = layer + k * UI_W;
+        const int from = g_drawn[k].from, to = g_drawn[k].to;
+        memcpy(out, back, (size_t)from * 4);
+        for (int x = from; x < to; x++) {
+            const uint32_t c = top[x], a = c >> 24;
+            if (a == 255) { out[x] = c; continue; }
+            const uint32_t under = back[x];
+            if (!a) { out[x] = under; continue; }
+            const uint32_t keep = 256 - a, rb = ((under & 0xff00ff) * keep >> 8) & 0xff00ff, gr = ((under >> 8 & 0xff) * keep >> 8) & 0xff;
+            out[x] = 0xff000000u | ((c & 0xffffff) + rb + (gr << 8));
+        }
+        memcpy(out + to, back + to, (size_t)(UI_W - to) * 4);
+    }
+}
+
 static bool is_in(Area a, int x, int y) { return x >= a.x && y >= a.y && x < a.x + a.w && y < a.y + a.h; }
 int player_touched(const UiView *v, int x, int y) {
     const int kx = x - g->knob_x, ky = y - g->knob_y, r = g->knob_r;
@@ -298,13 +353,17 @@ int player_touched(const UiView *v, int x, int y) {
     if (is_flow(v)) { const int d = x - s.x - s.w / 2; return d < -90 ? UI_UP : d > 90 ? UI_DOWN : UI_OK; }
     const int k = (y - s.y - g->head) / row_h(), row = first_shown(v) + k;
     if (k >= g->shown || row >= v->n) return UI_NOTHING;
-    const int left = slider_x(s.x + s.w - (v->n > g->shown ? 12 : 0) - 30), way = x - left + SLIDER / UI_STEPS / 2;
+    const int left = slider_x(s.x + s.w - (v->n > g->shown ? 12 : 0) - 30), steps = steps_of(v, row), way = x - left + SLIDER / steps / 2;
     if (!v->row[row].slider || x < left - 14 || x > left + SLIDER + 14) return row;
-    const int step = way < 0 ? 0 : way * UI_STEPS / SLIDER;
-    return UI_SLIDER - 16 * row - (step > UI_STEPS ? UI_STEPS : step);
+    const int step = way < 0 ? 0 : way * steps / SLIDER;
+    return UI_SLIDER - UI_SLIDER_ROW * row - (step > steps ? steps : step);
 }
 
 void picture_fit(uint32_t *out, const uint32_t *in, int pitch, int w, int h) {
+    if (w == UI_W && h == UI_H) {                // the usual one: as large as ours already, only copied (up to 0.5.0 each point was worked out)
+        for (int y = 0; y < UI_H; y++) for (int x = 0; x < UI_W; x++) out[y * UI_W + x] = in[y * pitch + x] | 0xff000000u;
+        return;
+    }
     for (int y = 0; y < UI_H; y++) {
         unsigned fy = (unsigned)(y * (h - 1) * 256 / (UI_H - 1)), y0 = fy >> 8, ay = fy & 255;
         const uint32_t *a = in + y0 * (unsigned)pitch, *b = (int)y0 + 1 < h ? a + pitch : a;

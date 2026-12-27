@@ -20,22 +20,32 @@ static unsigned g_lost;                          // lines that found no room
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;       // for the text
 static pthread_mutex_t g_file_lock = PTHREAD_MUTEX_INITIALIZER;  // for the file; taken before g_lock
 
-// The run before is only kept when it did not end by itself (a crash, a freeze, closed with the PS button): what
-// went wrong is in there, and starting the app again used to erase it (the crash of 0.2.2 was lost that way).
+// The logs of the starts before are kept, numbered: log-2.txt is the one before this one, log-10.txt the oldest. (What went wrong is often only seen
+// some starts later.) One that ends with this line was closed by the app itself; without it: a crash, a freeze, or closed with the PS button
 #define ENDED "(closed normally)"
+enum { LOGS = 10 };
 
-static void keep_previous(const char *path) {
-    char end[64] = "", old[300];
+static void keep_older(const char *path) {
+    char from[300], to[300];
+    const char *dot = strrchr(path, '.');
+    if (!dot) dot = path + strlen(path);
+    const int stem = (int)(dot - path);
     FILE *f = fopen(path, "rb");
     if (!f) return;
-    if (fseek(f, -(long)(sizeof end - 1), SEEK_END) != 0) rewind(f);
-    size_t n = fread(end, 1, sizeof end - 1, f);
-    end[n] = 0;
     fclose(f);
-    const char *dot = strrchr(path, '.');
-    snprintf(old, sizeof old, "%.*s-previous%s", (int)(dot ? dot - path : (long)strlen(path)), path, dot ? dot : "");
-    remove(old);
-    if (n && !strstr(end, ENDED)) rename(path, old);
+    snprintf(to, sizeof to, "%.*s-%d%s", stem, path, LOGS, dot);
+    remove(to);
+    for (int i = LOGS - 1; i >= 2; i--) {
+        snprintf(from, sizeof from, "%.*s-%d%s", stem, path, i, dot);
+        snprintf(to, sizeof to, "%.*s-%d%s", stem, path, i + 1, dot);
+        rename(from, to);
+    }
+    snprintf(to, sizeof to, "%.*s-2%s", stem, path, dot);
+    rename(path, to);
+    // Up to 0.4.9 only a start that went wrong was kept, as log-previous.txt: it was before the one just moved
+    snprintf(from, sizeof from, "%.*s-previous%s", stem, path, dot);
+    snprintf(to, sizeof to, "%.*s-3%s", stem, path, dot);
+    if ((f = fopen(to, "rb")) != NULL) { fclose(f); remove(from); } else rename(from, to);
 }
 
 static void write_out(void) {
@@ -67,7 +77,7 @@ static void *writer(void *u) {
 void log_init(const char *path) {
     g_t0 = plat_ms();
     if (!path) return;
-    keep_previous(path);
+    keep_older(path);
     g_file = fopen(path, "w");
     if (!g_file) return;
     setvbuf(g_file, NULL, _IOFBF, 16 * 1024);

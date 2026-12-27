@@ -7,6 +7,8 @@
 #include "../platform/memory.h"
 #include "../platform/platform.h"
 #include "gl_vita.h"
+#include <zlib.h>
+#include <stdlib.h>
 #include <vitaGL.h>
 #include <psp2/kernel/clib.h>
 #include <psp2/kernel/sysmem.h>
@@ -73,7 +75,7 @@ extern void *vgl_memalign(size_t align, size_t n, vglMemType type);          // 
 extern void vgl_free(void *p);
 extern size_t vgl_malloc_usable_size(void *p);
 extern vglMemType vgl_mem_get_type_by_addr(void *p);
-static struct { SceClibMspace space; uint8_t *from, *to; size_t left; } g_fast;
+static struct { SceClibMspace space; uint8_t *from, *to; size_t used; } g_fast;
 static pthread_mutex_t g_fast_lock = PTHREAD_MUTEX_INITIALIZER;
 static bool g_closing;                           // nothing is drawn any more
 static size_t g_slow;                            // so much of the game's lies in vitaGL's
@@ -86,7 +88,6 @@ void gl_keep_fast(void) {
     if (!g_fast.space) return;
     g_fast.from = base;
     g_fast.to = g_fast.from + (FAST_MB << 20);
-    g_fast.left = (FAST_MB << 20) - 4096;
 }
 static bool is_fast(const void *p) { return (const uint8_t *)p >= g_fast.from && (const uint8_t *)p < g_fast.to; }
 
@@ -94,7 +95,7 @@ static void *lend_fast(size_t n, size_t align) {
     void *p = NULL;
     if (!g_fast.space) return NULL;
     pthread_mutex_lock(&g_fast_lock);
-    if ((p = sceClibMspaceMemalign(g_fast.space, align < 16 ? 16 : align, n))) g_fast.left -= sceClibMspaceMallocUsableSize(p);
+    if ((p = sceClibMspaceMemalign(g_fast.space, align < 16 ? 16 : align, n))) g_fast.used += sceClibMspaceMallocUsableSize(p);
     pthread_mutex_unlock(&g_fast_lock);
     return p;
 }
@@ -128,7 +129,7 @@ static size_t lent_size(void *p) {
 static void give_back(void *p) {
     if (is_fast(p)) {
         pthread_mutex_lock(&g_fast_lock);
-        g_fast.left += sceClibMspaceMallocUsableSize(p);
+        g_fast.used -= sceClibMspaceMallocUsableSize(p);
         sceClibMspaceFree(g_fast.space, p);
         pthread_mutex_unlock(&g_fast_lock);
         return;
@@ -139,10 +140,13 @@ static void give_back(void *p) {
 }
 
 static size_t left(void) { return vglMemFree(VGL_MEM_VRAM) + vglMemFree(VGL_MEM_RAM) + vglMemFree(VGL_MEM_PHYCONT); }
-size_t gl_fast_left(void) { return g_fast.left; }
+size_t gl_fast_left(void) {                      // (what the space keeps for itself is in it too, so it can't all be had)
+    const size_t all = g_fast.space ? (FAST_MB << 20) - 4096 : 0;
+    return g_fast.used < all ? all - g_fast.used : 0;
+}
 size_t gl_slow_used(void) { return __atomic_load_n(&g_slow, __ATOMIC_RELAXED); }
 static void tell(char *text, size_t n) {
-    snprintf(text, n, "free: fast %u KB, video %u KB, main %u KB, the rest %u KB", (unsigned)(g_fast.left >> 10), (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10),
+    snprintf(text, n, "free: fast %u KB, video %u KB, main %u KB, the rest %u KB", (unsigned)(gl_fast_left() >> 10), (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 10),
              (unsigned)(vglMemFree(VGL_MEM_RAM) >> 10), (unsigned)(vglMemFree(VGL_MEM_PHYCONT) >> 10));
 }
 bool vgl_out_of_memory(void);                    // vitaGL asks this before it leaves a picture without memory (gpu_utils.c)
@@ -156,6 +160,58 @@ void gl_screen(int game_w, int game_h, int w, int h) {
     g_real.h = h;
     viewport(0, 0, game_w, game_h);
     scissor(0, 0, game_w, game_h);
+}
+
+// ---- a picture of the screen ----------------------------------------------------------------------------------------------
+// For the camera in the game. On Android its Java side reads the screen and writes a PNG, once for every part of the town; the game
+// puts the parts together. It waits for them for ever (up to 0.4.9 nothing was written).
+static void png_part(FILE *f, const char *name, const uint8_t *data, uint32_t n) {
+    uint8_t four[4] = { (uint8_t)(n >> 24), (uint8_t)(n >> 16), (uint8_t)(n >> 8), (uint8_t)n };
+    uLong sum = crc32(0, (const Bytef *)name, 4);
+    fwrite(four, 1, 4, f);
+    fwrite(name, 1, 4, f);
+    if (n) { fwrite(data, 1, n, f); sum = crc32(sum, data, n); }
+    for (int i = 0; i < 4; i++) four[i] = (uint8_t)(sum >> (24 - 8 * i));
+    fwrite(four, 1, 4, f);
+}
+bool gl_save_screen(const char *path) {
+    // Half the game's screen in each direction: a big town is some 180 of these, and whole they make a picture of 95 million dots,
+    // which takes minutes to put together and which nothing on the Vita shows
+    const int w = g_game.w / 2, h = g_game.h / 2, from_w = g_real.w, from_h = g_real.h;
+    const size_t line = (size_t)w * 3 + 1;                                        // (a PNG's line starts with the way it is filtered)
+    uLongf packed = compressBound((uLong)(line * (size_t)h));
+    uint8_t *pixels = malloc((size_t)from_w * (size_t)from_h * 4), *rows = malloc(line * (size_t)h), *data = malloc(packed);
+    bool ok = !g_closing && pixels && rows && data;
+    if (ok) {
+        glReadPixels(0, 0, from_w, from_h, GL_RGBA, GL_UNSIGNED_BYTE, pixels);   // the lowest line first
+        for (int y = 0; y < h; y++) {
+            uint8_t *to = rows + line * (size_t)y;
+            *to++ = 0;
+            const int low = from_h - 1 - (2 * y + 1) * from_h / (2 * h);
+            for (int x = 0; x < w; x++, to += 3) {                                 // four dots make one
+                const int left = (2 * x + 1) * from_w / (2 * w) - 1;
+                const uint8_t *a = pixels + ((size_t)(low > 0 ? low - 1 : 0) * (size_t)from_w + (size_t)(left > 0 ? left : 0)) * 4;
+                const uint8_t *b = a + (size_t)from_w * 4;
+                for (int c = 0; c < 3; c++) to[c] = (uint8_t)((a[c] + a[c + 4] + b[c] + b[c + 4] + 2) / 4);
+            }
+        }
+        ok = compress2(data, &packed, rows, (uLong)(line * (size_t)h), 1) == Z_OK;
+    }
+    FILE *f = ok ? fopen(path, "wb") : NULL;
+    if (f) {
+        const uint8_t head[13] = { 0, 0, (uint8_t)(w >> 8), (uint8_t)w, 0, 0, (uint8_t)(h >> 8), (uint8_t)h, 8, 2, 0, 0, 0 };   // 8 bits, colours
+        fwrite("\x89PNG\r\n\x1a\n", 1, 8, f);
+        png_part(f, "IHDR", head, sizeof head);
+        png_part(f, "IDAT", data, (uint32_t)packed);
+        png_part(f, "IEND", NULL, 0);
+        ok = !ferror(f);
+        ok = !fclose(f) && ok;
+    }
+    free(pixels);
+    free(rows);
+    free(data);
+    if (!f || !ok) LOGW("gl", "no picture of the screen could be written");
+    return f && ok;
 }
 
 // vitaGL answers a question it doesn't know with an error and leaves the number as it was, which is whatever the game
@@ -189,12 +245,77 @@ static void set_bytes(GLint id, uint32_t bytes) {
     if (g_pictures.bytes > g_pictures.most) g_pictures.most = g_pictures.bytes;
     g_bytes[id] = bytes;
 }
+// ---- the sheet of icons, sharper ----------------------------------------------------------------------------------------------
+enum { SHEET = 1024 };
+static uint32_t g_sharpen;
+uint32_t gl_picture_key(const void *dots, size_t bytes) {
+    uint32_t key = 2166136261u;                                              // every 16th word is enough to know it again
+    for (size_t i = 0; i + 4 <= bytes; i += 64) { uint32_t w; memcpy(&w, (const uint8_t *)dots + i, 4); key = (key ^ w) * 16777619u; }
+    return key;
+}
+void gl_sharpen(uint32_t key) { g_sharpen = key; }
+// Each of the four parts of a dot (4 bits each, the last one is how solid it is) is moved away from the mean of the dots around it.
+// Dots that are not there at all have no colour of their own and are left out of that mean
+static uint16_t *sharpened(const uint16_t *from) {
+    uint16_t *to = malloc((size_t)SHEET * SHEET * 2);
+    if (!to) return NULL;
+    memcpy(to, from, (size_t)SHEET * SHEET * 2);
+    for (int y = 1; y < SHEET - 1; y++) for (int x = 1; x < SHEET - 1; x++) {
+        const uint16_t *at = from + y * SHEET + x;
+        const uint16_t around[8] = { at[-SHEET - 1], at[-SHEET], at[-SHEET + 1], at[-1], at[1], at[SHEET - 1], at[SHEET], at[SHEET + 1] };
+        static const int weight[8] = { 1, 2, 1, 2, 2, 1, 2, 1 };
+        const int me = *at;
+        int out = 0;
+        for (int shift = 0; shift < 16; shift += 4) {
+            const int v = me >> shift & 15;
+            int sum = 4 * v;
+            for (int i = 0; i < 8; i++) sum += weight[i] * ((shift && !(around[i] & 15)) ? v : around[i] >> shift & 15);
+            int n = (160 * v + 9 * (16 * v - sum) + 80) / 160;                  // nine tenths of the difference
+            n = n < 0 ? 0 : n > 15 ? 15 : n;
+            out |= n << shift;
+        }
+        to[y * SHEET + x] = (uint16_t)out;
+    }
+    return to;
+}
+
+enum { SWAPS = 48 };
+static struct { uint32_t key; int w, h; GlMake make; } g_swaps[SWAPS];
+static int g_swaps_n;
+void gl_replace(uint32_t key, int w, int h, GlMake make) {
+    if (g_swaps_n >= SWAPS) return;
+    g_swaps[g_swaps_n].key = key;
+    g_swaps[g_swaps_n].w = w;
+    g_swaps[g_swaps_n].h = h;
+    g_swaps[g_swaps_n++].make = make;
+}
+static void *replaced(int w, int h, GLenum type, const void *data, uint32_t bytes) {
+    uint32_t key = 0;
+    for (int i = 0; i < g_swaps_n; i++) {
+        if (g_swaps[i].w != w || g_swaps[i].h != h) continue;
+        if (!key) key = gl_picture_key(data, bytes);
+        if (g_swaps[i].key != key) continue;
+        void *to = calloc(1, bytes);
+        if (to && g_swaps[i].make && !g_swaps[i].make(data, to, w, h, type != GL_UNSIGNED_BYTE)) { free(to); to = NULL; }
+        return to;
+    }
+    return NULL;
+}
+
 static void tex_image(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLint border, GLenum format, GLenum type, const void *data) {
     if (g_closing) return;
     uint64_t begun = work_begin();
     uint32_t bytes = (uint32_t)w * (uint32_t)h * bytes_per_pixel(format, type);
     GLint id = 0;
-    glTexImage2D(target, level, internal, w, h, border, format, type, data);
+    uint16_t *sharp = NULL;
+    if (g_sharpen && data && !level && w == SHEET && h == SHEET && type == GL_UNSIGNED_SHORT_4_4_4_4 && gl_picture_key(data, bytes) == g_sharpen) {
+        sharp = sharpened(data);
+        if (sharp) LOGI("gl", "the sheet of icons is drawn sharper");
+    }
+    void *other = data && !level && format == GL_RGBA && g_swaps_n ? replaced(w, h, type, data, bytes) : NULL;
+    glTexImage2D(target, level, internal, w, h, border, format, type, other ? other : sharp ? sharp : data);
+    free(other);
+    free(sharp);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &id);
     if (!level) set_bytes(id, bytes);
     work_end(WORK_PICTURES, begun, bytes);

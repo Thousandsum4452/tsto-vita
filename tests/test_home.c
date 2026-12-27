@@ -189,6 +189,24 @@ int main(void) {
     prepare();
     CHECK(stat(path, &st) == 0);
 
+    // A loading picture of one's own, picked by name: the page has it, and the game's again when it is not picked any more
+    char own[360];
+    snprintf(own, sizeof own, "%s/customization", plat_data_dir());
+    mkdir(own, 0777);
+    strcat(own, "/loading-pictures");
+    mkdir(own, 0777);
+    strcat(own, "/mine.png");
+    CHECK(!rename(bubble, own));                                             // (any PNG: here the bubble, red in the middle)
+    settings_set("loading-picture", "mine.png");
+    prepare();
+    snprintf(path, sizeof path, "%s/bg.png", dir);
+    CHECK(png_read(path, &p) && p.w == 840 && p.h == 500);
+    if (p.rows) { around(&p, 420, 250, c); CHECK(near(c, 255, 0, 0)); free(p.rows); }
+    settings_set("loading-picture", "");
+    prepare();
+    CHECK(png_read(path, &p));
+    if (p.rows) { around(&p, 420, 200, c); CHECK(near(c, 10, 20, 250)); free(p.rows); }
+
     printf("home screen tests: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail != 0;
 }

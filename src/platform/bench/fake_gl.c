@@ -85,3 +85,4 @@ void glVertexAttribPointer(unsigned i, int s, unsigned t, unsigned char n, int s
 void glViewport(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }
 
 const SymEntry g_gl_bench_syms[] = { SYM(glMapBufferOES), SYM(glUnmapBufferOES), SYM(glValidateProgram), SYM_END };
+void glReadPixels(int x, int y, int w, int h, unsigned f, unsigned t, void *d) { (void)x; (void)y; (void)f; (void)t; memset(d, 0, (size_t)w * (size_t)h * 4); }

@@ -13,6 +13,9 @@ void java_configure(const JavaConfig *c);
 void java_set_threads_complete(bool done);
 // "completed" for the video the game waits for, or -1 when it waits for none; asked once per frame
 int java_take_video_answer(void);
+// the game asked whether it may write a picture: true once
+bool java_take_write_question(void);
+int java_take_share_answer(void);      // how saving the picture of the town went (1 done, 3 failed), once; else 0
 
 // Android's SharedPreferences, kept in <data>/prefs.txt
 const char *java_pref_get(const char *key);
@@ -27,4 +30,4 @@ bool java_field_default_more(const char *cls, const char *name, const char *sig,
 // Runs one Nimble lifecycle step ("setup", "restore", "suspend", "resume") on every C++ component the game
 // registered, in the order it registered them (what Java's component manager does on a phone).
 void java_nimble_lifecycle(const char *step);
-
+bool java_wants_to_leave(void);                   // the player said yes to leaving the game

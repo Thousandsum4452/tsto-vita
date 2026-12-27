@@ -28,7 +28,7 @@
 #include <string.h>
 #include <vitaGL.h>
 
-enum { ROOM = 49152, FRAMES = 4, CORNERS = 32768, INDICES = 65536, PARTS = 2048, BATCHES = 96, PROGRAMS = 32, ATTRIBUTES = 16, MOST_CORNERS = 1024, ROWS = 16, SWITCHES = 8 };
+enum { ROOM = 73728, FRAMES = 4, CORNERS = 32768, INDICES = 65536, PARTS = 2048, BATCHES = 96, PROGRAMS = 32, ATTRIBUTES = 16, MOST_CORNERS = 1024, ROWS = 16, SWITCHES = 8 };
 typedef struct { float x, y, z, u, v; uint32_t colour; } Corner;
 typedef struct { GLuint buffer; GLint size; GLenum type; GLsizei stride; const uint8_t *at; } Attribute;
 typedef struct {

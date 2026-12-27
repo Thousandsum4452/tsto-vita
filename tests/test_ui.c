@@ -1,6 +1,7 @@
 // The menus (src/ui) on the PC bench: what the buttons and a finger do, and that the drawing stays in its picture. Also which button
 // does what in the game (src/game/buttons.c), which the START menu changes.
 // Run from the source's folder (it reads ui/ui.bin).
+#include "../src/game/language.h"
 #include "../src/core/settings.h"
 #include "../src/platform/platform.h"
 #include "../src/server/towns.h"
@@ -40,6 +41,17 @@ int events_chosen(void) { return g_event; }
 void events_choose(int i) { g_event = i; }
 const char *events_now(void) { return "Christmas"; }
 static int g_tours;
+static const char *g_lang_set;                   // the game's setting "language"
+static bool g_has_italian;
+static int g_volume[2] = { 5, 9 };
+static bool g_asks;
+int options_volume(int w) { return g_volume[w]; }
+void options_set_volume(int w, int s) { g_volume[w] = s < 0 ? 0 : s > 9 ? 9 : s; }
+bool options_asks(void) { return g_asks; }
+void options_set_asks(bool a) { g_asks = a; }
+const char *java_pref_get(const char *key) { return strcmp(key, "language") ? NULL : g_lang_set; }
+void java_pref_set(const char *key, const char *v) { if (!strcmp(key, "language")) g_lang_set = v; }
+bool packages_language(const char *lang) { return g_has_italian && !strcmp(lang, "it"); }
 void tour_start(void) { g_tours++; }
 const char *tour_result(void) { return g_tours ? "30 / 28 / 21 fps" : ""; }
 bool donuts_give(int n) { if (g_in_town) g_given += n; return g_in_town; }
@@ -65,6 +77,27 @@ static bool pause_at(const char *row) {          // goes to that row, on this pa
     return false;
 }
 static const char *value(void) { return pause_now()->row[pause_now()->at].value; }
+
+static void test_language(void) {
+    g_has_italian = true;
+    g_lang_set = "es";                           // set, but its files aren't there
+    CHECK(languages_check() && !strcmp(g_lang_set, "en") && !language_now() && language_there(1) && !language_there(2));
+    pause_open();
+    CHECK(pause_at("Game") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(pause_now()->title, "Game") && !strcmp(value(), "56%"));
+    CHECK(pause_do(UI_IN_RIGHT) == PAUSE_STAYS && g_volume[0] == 6 && pause_do(UI_IN_LEFT) == PAUSE_STAYS && g_volume[0] == 5 && pause_do(UI_IN_YES) == PAUSE_STAYS && g_volume[0] == 5);
+    CHECK(pause_press(0, UI_SLIDER - UI_SLIDER_ROW - 2) == PAUSE_STAYS && g_volume[1] == 2 && !strcmp(value(), "22%"));
+    CHECK(pause_at("Confirm donut") && !strcmp(value(), "off") && pause_do(UI_IN_YES) == PAUSE_STAYS && g_asks && !strcmp(value(), "on"));
+    CHECK(pause_at("Language") && !strcmp(value(), "English"));
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(pause_now()->title, "Language") && pause_now()->n == LANGUAGES);
+    CHECK(pause_at("Espanol") && !strcmp(value(), "not installed") && pause_do(UI_IN_YES) == PAUSE_STAYS && strstr(pause_now()->hint, "Not installed") && !strcmp(g_lang_set, "en"));
+    CHECK(pause_do(UI_IN_UP) == PAUSE_STAYS && !strstr(pause_now()->hint, "Not installed"));
+    CHECK(!strcmp(pause_now()->row[pause_now()->at].text, "Italiano") && !strcmp(value(), "ready") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(g_lang_set, "it"));
+    CHECK(!strcmp(pause_now()->title, "Restart for it now?") && pause_do(UI_IN_DOWN) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_RESTARTS);
+    CHECK(pause_starts_anew());
+    CHECK(!languages_check() && language_started() == 1 && !pause_starts_anew());
+    g_lang_set = "en";
+    CHECK(!languages_check());
+}
 
 static void test_pause(void) {
     pause_open();
@@ -127,17 +160,18 @@ static void test_pause(void) {
     // the sticks: sliders, with the buttons and with a finger, and the swap
     pause_open();
     CHECK(pause_at("Controls") && pause_do(UI_IN_YES) == PAUSE_STAYS && pause_at("Sticks") && pause_do(UI_IN_NEW) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(pause_now()->title, "Sticks"));
-    CHECK(!strcmp(value(), "100%") && pause_do(UI_IN_RIGHT) == PAUSE_STAYS && !strcmp(value(), "120%") && settings_number("stick-left-speed", 0) == 5 && stick_percent(1, STICK_SPEED) == 100);
-    for (int i = 0; i < 12; i++) pause_do(UI_IN_LEFT);
+    CHECK(!strcmp(value(), "100%") && pause_do(UI_IN_RIGHT) == PAUSE_STAYS && !strcmp(value(), "105%") && settings_number("stick-left-speed-5", 0) == 17 && pause_do(UI_IN_LEFT) == PAUSE_STAYS && pause_do(UI_IN_LEFT) == PAUSE_STAYS && !strcmp(value(), "95%") && stick_percent(1, STICK_SPEED) == 100);
+    for (int i = 0; i < 40; i++) pause_do(UI_IN_LEFT);
     CHECK(!strcmp(value(), "20%") && pause_now()->row[0].slider == 1);
     draw(pause_now(), 0);
     int hits = 0;
+    uint64_t found = 0;
     for (int x = 162; x < 639; x++) {            // the finger finds every step of the second one, from left to right
         const int hit = player_touched(pause_now(), x, 284);
-        if (hit <= UI_SLIDER) { pause_press(0, hit); hits += pause_now()->at == 1 && stick_step(1, STICK_SPEED) == (UI_SLIDER - hit) % 16 && (UI_SLIDER - hit) / 16 == 1; }
+        if (hit <= UI_SLIDER) { pause_press(0, hit); hits += pause_now()->at == 1 && stick_step(1, STICK_SPEED) == (UI_SLIDER - hit) % UI_SLIDER_ROW && (UI_SLIDER - hit) / UI_SLIDER_ROW == 1; found |= 1ull << (UI_SLIDER - hit) % UI_SLIDER_ROW; }
         else CHECK(hit == 1);
     }
-    CHECK(hits > 130 && hits < 180 && stick_step(1, STICK_SPEED) == STICK_STEPS && !strcmp(value(), "200%"));
+    CHECK(hits > 130 && hits < 180 && found == (1ull << 37) - 1 && stick_step(1, STICK_SPEED) == stick_steps(STICK_SPEED) && !strcmp(value(), "200%"));
     float a = 0.5f, b = 0, c = 0.15f, d = -1;
     sticks_read(&a, &b, &c, &d);
     CHECK(a == 0.5f && !b && !c && d == -1 && stick_push(WAY_POINTER, d) < -1.99f && stick_push(WAY_MAP, a) > 0 && stick_push(WAY_MAP, a) < 0.1f && !stick_push(WAY_MAP, 0.18f));
@@ -344,7 +378,39 @@ static void test_overlay(void) {
     CHECK(all);
 }
 
+// The layer that slides in shows what drawing the whole player shows
+static void test_slide(void) {
+    static uint32_t layer[UI_W * UI_LAYER_H], spare[UI_W * UI_LAYER_H], out[PIXELS];
+    static const int at[] = { 0, -26, -3, 1, 40, 200, 500, UI_H, UI_H + 26 };
+    for (int i = 0; i < PIXELS; i++) g_back[i] = 0xff000000u | (uint32_t)(i * 2654435761u >> 8);
+    for (int look = 0; look < UI_LOOKS; look++) {
+        CHECK(player_look(look));
+        pause_open();
+        const UiView *v = pause_view("12:00   50%");
+        player_layer(layer, spare, v);
+        for (unsigned n = 0; n < sizeof at / sizeof *at; n++) {
+            player_slide(out, g_back, layer, at[n]);
+            CHECK(draw(v, at[n]));
+            int most = 0, far = 0;
+            for (int i = 0; i < PIXELS; i++)
+                for (int s = 0; s < 24; s += 8) {
+                    const int d = abs((int)(out[i] >> s & 255) - (int)(g_picture[i] >> s & 255));
+                    if (d > most) most = d;
+                    far += d > 2;
+                }
+            if (most > 2) printf("look %d at %d: %d levels off, %d values by more than 2\n", look, at[n], most, far);
+            CHECK(most <= 3);
+        }
+    }
+    player_look(0);
+}
+
 int main(void) {
+    // a speed from up to 0.5.2, in steps of 20 %, stays as fast
+    settings_set_number("stick-right-speed", 6);
+    CHECK(stick_percent(1, STICK_SPEED) == 140 && stick_percent(0, STICK_SPEED) == 100 && stick_percent(1, STICK_DEAD) == 18);
+    stick_set(1, STICK_SPEED, 16);
+    CHECK(stick_percent(1, STICK_SPEED) == 100 && settings_number("stick-right-speed-5", 0) == 16);
     player_files("ui/");
     CHECK(draw_load("ui/ui.bin"));
     CHECK(!draw_load("ui/not-there.bin") && draw_load("ui/ui.bin"));
@@ -439,11 +505,13 @@ int main(void) {
     picture_fit(g_picture, small, 7, 6, 4);
     CHECK(g_picture[0] == 0xff0000ffu && g_picture[PIXELS - 1] == 0xffff0000u && g_picture[UI_W * 200 + 480] == 0xff000000u);
     test_buttons();
+    test_language();
     test_pause();
     test_looks();
     test_tiles();
     test_before();
     test_overlay();
+    test_slide();
     draw_unload();
     printf("ui tests: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;

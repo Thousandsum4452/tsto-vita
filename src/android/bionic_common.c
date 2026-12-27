@@ -9,6 +9,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 // ---- the game's errno ----------------------------------------------------------------------------
 // The game reads errno through __errno(), which gives it a per-thread int. Our stand-ins write
@@ -141,6 +142,13 @@ KnownFiles g_known_files;
 void bionic_file_changed(const char *host) {
     if (g_known_files.changed) g_known_files.changed(host);
     sf_changed(host);
+}
+// Only a folder that is really gone has changed. In every language but English the game wants to remove the folders of 13 English packages at every start, with
+// their files still in them: that fails and changes nothing. (Up to 0.5.1 all that is kept for the next start was thrown away for it, every time.)
+bool bionic_remove_folder(const char *host) {
+    if (rmdir(host) != 0) return false;
+    bionic_file_changed(host);
+    return true;
 }
 
 // ---- registration --------------------------------------------------------------------------------

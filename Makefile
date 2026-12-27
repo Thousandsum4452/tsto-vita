@@ -7,7 +7,7 @@ TITLE_ID   = TSTO00001
 APP_NAME   = tsto-vita
 APP_SHORT  = TSTO Vita
 APP_TITLE  = TSTO Vita (test build)
-APP_VER    = 00.48
+APP_VER    = 00.53
 VITASDK   ?= /usr/local/vitasdk
 PREFIX     = $(VITASDK)/bin/arm-vita-eabi
 CC         = $(PREFIX)-gcc
@@ -33,7 +33,7 @@ LDFLAGS = -Wl,-q -Wl,--gc-sections -Wl,-u,sceUserMainThreadStackSize -Wl,--no-wa
 LIBS    = -lvitashark -lSceShaccCgExt -lmathneon -ltaihen_stub -lSceShaccCg_stub -lSceKernelDmacMgr_stub \
           $(OPENAL) -lkubridge_stub -lSceGxm_stub -lSceDisplay_stub -lSceCtrl_stub -lSceTouch_stub -lSceAudio_stub \
           -lSceAudioIn_stub -lSceAppMgr_stub -lSceLiveArea_stub -lSceAppUtil_stub -lScePower_stub -lSceRtc_stub -lSceSysmodule_stub \
-          -lSceCommonDialog_stub -lSceIme_stub -lSceLibKernel_stub -lstdc++ -lz -lpthread -lm -lc
+          -lSceCommonDialog_stub -lSceIme_stub -lSceLibKernel_stub -lScePhotoExport_stub -lstdc++ -lz -lpthread -lm -lc
 
 # OpenAL Soft from the VitaSDK, but its memory comes from src/audio/sound_memory.c
 OPENAL    = build/libopenal.a

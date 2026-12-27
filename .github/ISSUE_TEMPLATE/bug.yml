@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: Which build?
-      placeholder: "0.4.8"
+      placeholder: "0.5.3"
     validations:
       required: true
   - type: checkboxes
@@ -54,7 +54,7 @@ body:
     id: log
     attributes:
       label: The log
-      description: Drag `log.txt` in here, and `log-previous.txt` if it is there. Both are in `ux0:data/tsto-vita/`.
+      description: Drag `log.txt` in here. It is in `ux0:data/tsto-vita/`. Did you start the app again after it happened? Then take `log-2.txt`.
     validations:
       required: true
   - type: textarea

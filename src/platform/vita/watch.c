@@ -23,6 +23,7 @@
 #include "../../ui/overlay.h"
 #include <malloc.h>
 #include <pthread.h>
+#include <psp2/power.h>
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
 #include <psp2/kernel/processmgr.h>
@@ -171,8 +172,8 @@ static void report(unsigned ms) {
     f.game_us = __atomic_exchange_n(&g_run.game_us, 0, __ATOMIC_RELAXED);
     CardTime c = rf_card_time();
     PictureCount p = gl_pictures();
-    LOGI("vita", "%.1f fps; the game's part of a frame %.1f ms; %u late frames, the longest %u ms; heap %u MB of %u; free for textures: "
-         "video %u MB, main %u MB, the rest %u MB; for the game beside its heap: %u MB, and %u MB of it are in slow memory; its %u pictures take %u MB (%u at most); the card so far: %u look-ups %u ms, %u reads %u ms (%u MB)", (double)f.frames * 1000 / ms,
+    LOGI("vita", "battery %d%%%s; %.1f fps; the game's part of a frame %.1f ms; %u late frames, the longest %u ms; heap %u MB of %u; free for textures: "
+         "video %u MB, main %u MB, the rest %u MB; for the game beside its heap: %u MB, and %u MB of it are in slow memory; its %u pictures take %u MB (%u at most); the card so far: %u look-ups %u ms, %u reads %u ms (%u MB)", scePowerGetBatteryLifePercent(), scePowerIsBatteryCharging() ? ", charging" : "", (double)f.frames * 1000 / ms,
          f.frames ? (double)f.game_us / 1000 / f.frames : 0.0, f.late, f.longest_us / 1000, heap_mb(), (unsigned)_newlib_heap_size_user >> 20,
          (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 20), (unsigned)(vglMemFree(VGL_MEM_RAM) >> 20), (unsigned)(vglMemFree(VGL_MEM_PHYCONT) >> 20),
          (unsigned)(gl_fast_left() >> 20), (unsigned)(gl_slow_used() >> 20), p.count, p.bytes >> 20, p.most >> 20, c.opens, c.open_ms, c.reads, c.read_ms, c.read_kb >> 10);

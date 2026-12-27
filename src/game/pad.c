@@ -18,6 +18,7 @@
 #include "game.h"
 #include "faraway.h"
 #include "hud.h"
+#include "options.h"
 #include "laying.h"
 #include "saves.h"
 #include "signs.h"
@@ -558,6 +559,11 @@ static void scratch(float seconds) {
     g_pad.spot = -1;
 }
 
+// The camera of the mode for moving buildings: Triangle, which has nothing else to do there, unless the player gave it something (START > Controls)
+static PadButton photo_button(void) {
+    for (int u = 0; u < PAD_USES; u++) if ((pad_use_places((PadUse)u) & EDIT) && pad_button((PadUse)u) == PAD_TRIANGLE) return PAD_NONE;
+    return PAD_TRIANGLE;
+}
 static void do_use(PadUse u) {
     switch (u) {
     case DO_TAP:
@@ -713,13 +719,15 @@ static bool fly(float seconds) {
     const Camera *c = camera();
     Lie l;
     if (!c || !tour_frame(g_w, &s)) return false;
-    g_map.x = s.x;
-    g_map.y = s.y;
+    g_map.x = g_map.y = 0;
     if (s.to_place && lie_of_map(&l)) {
         float x, y;
         on_screen(&l, &(Ground){ s.place_x, 0, s.place_z }, &x, &y);
-        g_map.x = (x - (float)g_w / 2) * fminf(seconds * 4, 1);
-        g_map.y = (y - (float)g_h / 2) * fminf(seconds * 4, 1);
+        const float dx = x - (float)g_w / 2, dy = y - (float)g_h / 2, far = hypotf(dx, dy);
+        const float part = s.most > 0 ? fminf(s.most / fmaxf(far, 1), 1) : fminf(seconds * 4, 1);
+        g_map.x = dx * part;
+        g_map.y = dy * part;
+        if (s.most > 0 && far < (float)g_w / 20) tour_arrived();
     }
     const float wanted = s.far ? c->zoom_least : fminf(fmaxf(0.75f, c->zoom_least), c->zoom_most);             // 0.75: as a town opens
     g_map.closer = powf(wanted / c->zoom, fminf(seconds * 4, 1));
@@ -746,6 +754,7 @@ void pad_frame(const PadState *all) {
     if (!g_base || game_stage() != GAME_IN_TOWN) return;
     if (g_tile) { if (!(before_tile())) pressed |= 1u << PAD_UP; some.held |= 1u << PAD_UP; }
     static bool in_town;                         // (as it was a frame ago)
+    options_frame();
     const bool arranged = hud_frame();           // (also under a window: nothing jumps when one opens)
     g_cross = arranged && in_town;
 
@@ -868,6 +877,7 @@ void pad_frame(const PadState *all) {
         if (u == DO_TAP && g_finger && at_release) { g_finger = false; g_tap = 4; }
         break;
     }
+    if (place == EDIT && photo_button() != PAD_NONE && (pressed & 1u << photo_button())) tap_named("ScreenshotButton");
     if (place == WINDOW) { if (uses(DO_ZOOM_IN, pressed)) turn_page(1); else if (uses(DO_ZOOM_OUT, pressed)) turn_page(-1); }
     else {
         const bool in = uses(DO_ZOOM_IN, now->held), out = edits ? ms < g_menu.zoom_until : uses(DO_ZOOM_OUT, now->held);
@@ -935,6 +945,8 @@ static void signs_of_edit(PadView *v) {
     if (g_pad.place == EDIT) {
         const Spot *leave = selecting() ? way_out_of_selecting() : named("DecorExitButton");
         if (leave) { const Spot tile = spots_seen(leave); sign_at(v, pad_button(DO_MOVE), (float)(tile.x + tile.w) + 16, (float)tile.y + (float)tile.h / 2); }
+        const Spot *camera = named("ScreenshotButton");
+        if (camera && photo_button() != PAD_NONE) { const Spot tile = spots_seen(camera); sign_at(v, photo_button(), (float)(tile.x + tile.w), (float)tile.y); }
         if (!hud_edits() || pad_button(DO_ZOOM_OUT) == PAD_NONE || !pad_way(WAY_PICK)) return;
         const HudBox m = hud_middle();
         v->edit_x = m.x; v->edit_y = m.y; v->edit_size = m.w;

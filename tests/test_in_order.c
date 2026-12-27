@@ -69,6 +69,22 @@ int main(void) {
     in_order_end();
     CHECK(is_there());
 
+    in_order_start(1);                              // one from far down is asked for first, as on the Vita: that must not cost all before it
+    found = get(2000);
+    for (int i = 0; i < PIECES; i++) if (i != 2000) found += get(i);
+    printf("a late one first: %d of %d\n", found, PIECES);
+    CHECK(found >= PIECES - 2);
+    in_order_end();
+    CHECK(is_there());
+
+    in_order_start(1);                              // backwards: none is where it was, all are in the file
+    found = 0;
+    for (int i = PIECES; i-- > 0; ) found += get(i);
+    printf("backwards: %d of %d\n", found, PIECES);
+    CHECK(found >= PIECES - 2);
+    in_order_end();
+    CHECK(is_there());
+
     in_order_start(1);                              // nearly everything is another one: the file goes, and is made anew
     get(0);
     for (int i = 0; i < 500; i++) CHECK(!in_order_get(4001, (uint32_t)i, g_out, 100));
@@ -87,7 +103,7 @@ int main(void) {
     in_order_start(1);
     found = 0;
     for (int i = 0; i < 400; i++) found += get(i);
-    CHECK(found >= 390 && found < 399);
+    CHECK(found >= 390 && found < 400);
     in_order_end();
     CHECK(!is_there());
     record(1);

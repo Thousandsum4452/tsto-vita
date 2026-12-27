@@ -8,6 +8,7 @@ The MIT licence in [LICENSE](LICENSE) is for our own code and pictures. These pa
 | --- | --- | --- | --- |
 | [vitaGL](https://github.com/Rinnegatamante/vitaGL), with our changes | Rinnegatamante | LGPL 3 | `libs/vitaGL`; the changes are in `TSTO-CHANGES.md` there |
 | [libdeflate](https://github.com/ebiggers/libdeflate) 1.23, the part that unpacks | Eric Biggers, Google | MIT | `libs/libdeflate` |
+| [stb_image](https://github.com/nothings/stb), reads your loading pictures | Sean Barrett and others | public domain or MIT | `libs/stb` |
 | [Fredoka](https://github.com/hafontia/Fredoka-One) font | The Fredoka Project Authors | SIL OFL 1.1 | `ui`, `docs/fonts` |
 | [Atkinson Hyperlegible Next](https://github.com/googlefonts/atkinson-hyperlegible-next) font, website only | The Atkinson Hyperlegible Next Project Authors | SIL OFL 1.1 | `docs/fonts` |
 | [SceShaccCgExt](https://github.com/bythos14/SceShaccCgExt) | bythos14 | GPL 3 | in the app |

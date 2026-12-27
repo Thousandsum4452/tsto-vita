@@ -7,6 +7,10 @@
 #include <stdio.h>
 #include <string.h>
 
+// The picture of the screen needs the graphics, which these tests are without
+static char g_shot[400];
+bool gl_save_screen(const char *path) { snprintf(g_shot, sizeof g_shot, "%s", path); return true; }
+
 static int g_pass, g_fail;
 #define CHECK(c) do { if (c) g_pass++; else { g_fail++; fprintf(stderr, "FAILED %s:%d: %s\n", __FILE__, __LINE__, #c); } } while (0)
 

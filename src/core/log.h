@@ -1,7 +1,6 @@
 #pragma once
 // The debug log: <data folder>/log.txt. Every line has the time since the start. On the bench the lines also go
-// to the terminal. The log of the run before is kept as log-previous.txt, but only when that run did not end by
-// itself (a crash, a freeze, closed with the PS button).
+// to the terminal. The logs of the nine runs before are kept as log-2.txt (the last one) to log-10.txt.
 // Never log anything private (passwords, tokens).
 #include <stdarg.h>
 
