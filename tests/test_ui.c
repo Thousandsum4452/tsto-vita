@@ -480,7 +480,7 @@ static void test_fix(void) {
     CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && strstr(CARD()->count, "None") && pause_do(UI_IN_YES) == PAUSE_STAYS && strstr(CARD()->big[0], "Nothing") && !CARD()->line[1] && !there("Town 1 before fix 2"));
     CHECK(pause_do(UI_IN_BACK) == PAUSE_STAYS && !CARD());
     // Those that only wait for somebody are named, under the copy's name if there is one
-    g_waits_for = "\"Thrillhouse Pt. 2\" waits: Milhouse isn't in this town.";
+    g_waits_for = "\"That Ain't Right\" waits for Ned: press \"Do it\" there.";
     CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(CARD()->line[1], g_waits_for) && !CARD()->line[2] && draw(pause_now(), 0));
     keep(90, 1);
     CHECK(pause_do(UI_IN_BACK) == PAUSE_STAYS);

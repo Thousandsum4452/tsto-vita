@@ -2,11 +2,12 @@
 #include "log.h"
 #include "safely.h"
 #include "../platform/platform.h"
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-enum { MOST = 48 };
+enum { MOST = 96 };
 static struct { char name[24], value[64]; } g_set[MOST];
 static int g_n;
 
@@ -40,6 +41,17 @@ int settings_number(const char *name, int otherwise) {
     return v ? atoi(v) : otherwise;
 }
 
+static bool write_out(void) {
+    char path[300];
+    path_of(path, sizeof path);
+    Safely s;
+    FILE *f = safely_begin(&s, path);
+    if (!f) return false;
+    fprintf(f, "# TSTO Vita's settings (the START menu writes them)\n");
+    for (int i = 0; i < g_n; i++) fprintf(f, "%s=%s\n", g_set[i].name, g_set[i].value);
+    return safely_end(&s);
+}
+
 void settings_set(const char *name, const char *value) {
     load();
     int i = 0;
@@ -47,14 +59,11 @@ void settings_set(const char *name, const char *value) {
     if (i == MOST || (i < g_n && !strcmp(g_set[i].value, value))) return;
     if (i == g_n) snprintf(g_set[g_n++].name, sizeof g_set[0].name, "%s", name);
     snprintf(g_set[i].value, sizeof g_set[0].value, "%s", value);
-    char path[300];
-    path_of(path, sizeof path);
-    Safely s;
-    FILE *f = safely_begin(&s, path);
-    if (!f) { LOGW("settings", "cannot write %s", path); return; }
-    fprintf(f, "# TSTO Vita's settings (the START menu writes them)\n");
-    for (i = 0; i < g_n; i++) fprintf(f, "%s=%s\n", g_set[i].name, g_set[i].value);
-    if (!safely_end(&s)) LOGW("settings", "cannot write %s (memory card full?)", path);
+    // While a town loads the card is busy, and once it refused this file: what the player had chosen was gone at the next start. So it is tried again
+    for (int tries = 1; !write_out(); tries++) {
+        if (tries == 4) { LOGW("settings", "settings.txt cannot be written (%s)", strerror(errno)); return; }
+        plat_sleep_ms(25);
+    }
 }
 void settings_set_number(const char *name, int value) {
     char v[16];

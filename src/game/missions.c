@@ -407,6 +407,17 @@ static bool needs_are_met(const Quest *q) {
     for (Object **k = q->needs.first; k != q->needs.last; k++) if (!met(*k)) return false;
     return true;
 }
+// The same, but somebody who went away afterwards doesn't count: who puts a house into the storage puts away those who live there as well, and the mission
+// waits for them. "Do it" in its window opens the storage at that house then
+static bool began_rightly(const Quest *q) {
+    for (Object **k = q->needs.first; k != q->needs.last; k++) {
+        if (met(*k)) continue;
+        if (!is_a(*k, "20CharacterRequirement") || ((const Need *)(const void *)*k)->negated) return false;
+        const Person *p = person_of(((const uint32_t *)(const void *)*k)[6]);
+        if (!p || in_town(p)) return false;      // (he is there, but not in the costume that it asks for)
+    }
+    return true;
+}
 // For the mission with this name (its state is as it is): what stops it. false: nothing
 bool missions_why(const char *name, char *why, size_t n) {
     Quest *q = quest_named(CALL(NUMBER_OF_NAME, uint32_t (*)(const char *, size_t))(name, strlen(name)));
@@ -529,7 +540,7 @@ bool missions_where(const char *name, int *person, int *mission, int *part) {
 //    building, but for a list of those that are always there. It forgets the scratch ticket (kind 30). So as long as there was a ticket to buy, the prize was
 //    given and the mission was never done, and the part after it didn't come. With the fix the ticket doesn't count.
 //  - LOST. It runs though what it needs isn't there, and a task can't be done: somebody isn't in this town, or the game doesn't offer the job. So it is put back, and begins again
-//    when its time has come. A part begun out of its turn ends up here. Looked for among all that run, but only when the player asks: a mission put back begins anew.
+//    when its time has come. A part begun out of its turn ends up here. (Not one whose person was only put into the storage with his house: that one waits, see began_rightly().) Looked for among all that run, but only when the player asks: a mission put back begins anew.
 // (One that has all its tasks done and still runs isn't stuck: it waits in the game's queue until the talks before it are over. Looking again from here would only disturb that.)
 static const struct { const char *name, *before; } g_orders[] = { { "Denouement_5", "Denouement_4" } };
 static const char *const g_alones[] = { "FriendsWithBenefits01", "FriendsWithBenefits02", "FriendsWithBenefits03", "FriendsWithBenefits04", "FriendsWithBenefits05", "WelcomeToOrigin" };
@@ -594,7 +605,7 @@ static Task *ticket_task(int i) {                // the task that is over but fo
 }
 
 static bool is_lost(Quest *q, char *why, size_t n) {
-    if (q->state != RUNS || q->talks || !q->icon.name || needs_are_met(q)) return false;
+    if (q->state != RUNS || q->talks || !q->icon.name || began_rightly(q)) return false;
     EACH_TASK(l, q) if (!is_done(l->it) && is_blocked(l->it, why, n)) return true;
     return false;
 }
@@ -613,7 +624,7 @@ static void tell_all(void) {
             char text[64];
             task_text(l->it, text, sizeof text);
             blocked = is_blocked(l->it, why, sizeof why);
-            LOGI("mission", "  to do: %s%s%s", text, blocked ? ": NOT POSSIBLE, " : "", blocked ? why : "");
+            LOGI("mission", "  to do: %s%s%s%s", text, blocked ? ": NOT POSSIBLE, " : "", blocked ? why : "", blocked && who_is_missing(l->it) ? " (is his house in the storage? \"Do it\" shows it)" : "");
         }
     }
     LOGI("mission", "%d missions run", n);
@@ -626,10 +637,11 @@ int missions_waiting(char *out, size_t size) {
     if (!g_base || game_stage() != GAME_IN_TOWN || !manager()) return 0;
     Quest *q;
     EACH_MISSION(q) {
-        if (q->state != RUNS || q->talks || !q->icon.name || !needs_are_met(q)) continue;
+        if (q->state != RUNS || q->talks || !q->icon.name || !began_rightly(q)) continue;
         char why[40];
         EACH_TASK(l, q) if (!is_done(l->it) && is_blocked(l->it, why, sizeof why)) {
-            if (!n++) snprintf(out, size, "\"%.28s\" waits: %s.", title_of(q), why);
+            const char *who = who_is_missing(l->it);
+            if (!n++) snprintf(out, size, who ? "\"%.28s\" waits for %.20s: press \"Do it\" there." : "\"%.28s\" waits: %s.", title_of(q), who ? who : why);
             break;
         }
     }

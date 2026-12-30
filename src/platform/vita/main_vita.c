@@ -44,6 +44,9 @@
 #define AL_ALEXT_PROTOTYPES
 #include <AL/alc.h>
 #include <AL/alext.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <time.h>
 #include <psp2/appmgr.h>
 #include <psp2/apputil.h>
 #include <psp2/ctrl.h>
@@ -58,7 +61,7 @@
 #include <sys/stat.h>
 #include <vitaGL.h>
 
-#define APP_VERSION "0.5.5 (alpha)"
+#define APP_VERSION "0.5.6 test 1"
 
 int _newlib_heap_size_user = HEAP_MB << 20;     // (how the memory is shared out: memory.h)
 // The game starts and draws on this thread (30 KB of stack are enough for it on the bench), and the Vita's shader compiler
@@ -68,6 +71,28 @@ unsigned int sceUserMainThreadStackSize = 4 * 1024 * 1024;
 
 extern const SymEntry g_gl_syms[], g_al_syms[], g_gl_vita_syms[];
 extern bool plat_vita_kubridge_ok(void);
+
+// When an app crashes the Vita writes a report into ux0:data. A log that just stops doesn't tell a crash from an app closed with the PS button; whether there is
+// a report from that moment does
+static void log_crash_reports(void) {
+    char path[300], newest[128] = "";
+    struct stat st;
+    snprintf(path, sizeof path, "%s/log-2.txt", plat_data_dir());
+    const time_t last_line = stat(path, &st) == 0 ? st.st_mtime : 0;
+    time_t when = 0;
+    int n = 0;
+    DIR *d = opendir("ux0:data");
+    for (struct dirent *e; d && (e = readdir(d)) != NULL; ) {
+        if (strncmp(e->d_name, "psp2core-", 9)) continue;
+        n++;
+        snprintf(path, sizeof path, "ux0:data/%s", e->d_name);
+        if (stat(path, &st) == 0 && st.st_mtime >= when) { when = st.st_mtime; snprintf(newest, sizeof newest, "%s", e->d_name); }
+    }
+    if (d) closedir(d);
+    if (!n) { LOGI("vita", "no crash reports in ux0:data"); return; }
+    LOGI("vita", "crash reports in ux0:data: %d, the newest: %s", n, newest);
+    if (last_line && when + 5 >= last_line && when <= last_line + 180) LOGW("vita", "THE START BEFORE THIS ONE CRASHED: send ux0:data/%s with log-2.txt", newest);
+}
 
 static void log_memory(const char *when) {
     SceKernelFreeMemorySizeInfo info = { .size = sizeof info };
@@ -410,6 +435,7 @@ int main(void) {
     LOGI("vita", "TSTO Vita %s, built %s", APP_VERSION, __DATE__);
     LOGI("vita", "main is at %p (in the .elf: arm-vita-eabi-nm)", (void *)(uintptr_t)main);      // for the addresses in a crash report
     if (file_exists("ux0:data/tsto-vita/debug-log")) log_set_level(LOG_DEBUG);   // more detail when asked
+    log_crash_reports();
     log_memory("at start");
     log_stack("");
     log_objects("at start");
