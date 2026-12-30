@@ -26,6 +26,7 @@ check packages $CONTENT "$OUT/deflate.o"                                        
 check server src/server/login.c src/server/town.c src/server/towns.c src/server/pb.c src/server/http.c $CONTENT "$OUT/deflate.o"   # login and town
 check hand                                                                       # the second hand of the thread that draws
 check safely                                                                     # donuts, settings: never half a file
+check squeeze src/gfx/squeeze.c                                                   # pictures in half the memory
 check in_order src/content/in_order.c                                                # what a loading reads, read ahead in the next one
 check touch src/game/touch.c                                                    # from the touch screen to the game
 check ui $(ls src/ui/*.c) src/game/buttons.c src/game/size.c src/game/language.c src/server/towns.c src/server/pb.c    # what the menus do and how they are drawn, the buttons
@@ -50,7 +51,7 @@ if [ -f "${VITASDK:-/usr/local/vitasdk}/arm-vita-eabi/include/psp2/gxm.h" ]; the
     mkdir -p "$OUT/gpu" "$OUT/graphics"
     real_gl "$OUT/gpu"
     $CC $REAL_GL_FLAGS -Wall -Wextra -c -o "$OUT/gpu/test_graphics.o" tests/test_graphics.c
-    $CC $CFLAGS -r -o "$OUT/gpu/test_app.o" $CORE src/gfx/gl_syms.c src/android/spare.c src/android/heap.c
+    $CC $CFLAGS -r -o "$OUT/gpu/test_app.o" $CORE src/gfx/gl_syms.c src/gfx/squeeze.c src/android/spare.c src/android/heap.c
     $LINK_CXX -o "$OUT/test_graphics" "$OUT/gpu/test_graphics.o" "$OUT/gpu/test_app.o" $REAL_GL_LIBS $LIBS
     rm -rf "$OUT/graphics" && mkdir -p "$OUT/graphics"
     for start in first kept damaged; do                                          # the compiled shaders are kept between two starts

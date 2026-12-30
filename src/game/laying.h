@@ -5,8 +5,9 @@
 
 void laying_apply(const SoModule *scorpio);
 bool laying(void);                               // the game's tool for it is in use
-// The square next to the piece in that direction, or, after presses that changed nothing, the one behind it: two corners of it on the ground.
-// false: no piece has a place yet
+void laying_new_frame(void);
+void laying_go(int dx, int dy);                  // one square on in that direction. Any number of them can be asked for in a frame: none is lost
+void laying_put_down(void);                      // the first piece is being put down: what is asked for from now on is for the road that starts there
+bool laying_draws(void);                         // that is done: a road is being drawn
 typedef struct { float x, up, y; } LayingCorner;
-bool laying_next(int dx, int dy, LayingCorner corner[2]);
-bool laying_at(LayingCorner corner[2]);          // the piece itself
+bool laying_at(LayingCorner corner[2]);          // the piece, or the last one of the road: two corners of it on the ground

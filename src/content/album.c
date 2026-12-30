@@ -27,10 +27,11 @@ enum {
     MOST = 24000, ROWS = 1 << 15,                // pictures; places to look for one
     SLOTS = 120, AT_ONCE = 24, FEWEST = 24,      // pages in memory: 15 MB at most, 3 MB more at a time (what a save wants in one piece, should it come to that); 3 MB even when memory is short
     SPARE_MB = 28, SPARE_LEAST_MB = 16,          // so much has to be left over for more than the fewest once the heap was full; with less they are given back
+    HEAP_MORE_MB = 24, HEAP_LEAST_MB = 12,       // the same for what the heap itself has free. (While a town opens it is full; later 30 to 40 MB of it are empty)
     CARD_MB = 300,                               // so much stays free on the memory card
 };
 typedef struct { char magic[8]; uint32_t content, unused; } Head;
-typedef struct { uint8_t *data; int page; } Slot;                            // page -1: empty
+typedef struct { uint8_t *data; int page; bool in_heap; } Slot;              // page -1: empty; in_heap: taken from what the heap had free
 
 static AlbumPicture *g_picture;
 static int g_pictures, g_room, g_pages;          // g_pages: whole ones in the file; the next one is being filled
@@ -154,8 +155,16 @@ static void empty(int s) {
     g_slot[s].page = -1;
 }
 static bool g_rests;
-static bool may_grow(void) { return !__atomic_load_n(&g_rests, __ATOMIC_RELAXED) && g_slots < SLOTS && (g_slots < FEWEST || !(heap_is_full() || spare_is_short()) || spare_left() >= (size_t)SPARE_MB << 20); }
-int album_room(void) { return g_slots + (may_grow() ? AT_ONCE : 0) - 2; }     // (one is being filled)
+static bool is_scarce(void) { return heap_is_full() || spare_is_short(); }
+static bool may_grow(void) {
+    return !__atomic_load_n(&g_rests, __ATOMIC_RELAXED) && g_slots < SLOTS && (g_slots < FEWEST || !is_scarce() || spare_left() >= (size_t)SPARE_MB << 20 || heap_left() >= (size_t)HEAP_MORE_MB << 20);
+}
+static bool is_needed_elsewhere(void) {          // where one of those over the fewest lies, memory has run low since
+    if (g_slots <= FEWEST || !is_scarce()) return false;
+    bool heap = false, spare = false;
+    for (int i = FEWEST; i < g_slots; i += AT_ONCE) { heap |= g_slot[i].in_heap; spare |= !g_slot[i].in_heap; }
+    return (spare && spare_left() < (size_t)SPARE_LEAST_MB << 20) || (heap && heap_left() < (size_t)HEAP_LEAST_MB << 20);
+}
 static void new_page_to_front(void) {            // (or it would hold on to all the others, wherever it is)
     if (g_new.slot < AT_ONCE) return;
     empty(0);
@@ -175,21 +184,31 @@ static bool give_slots(int most) {               // until so many are left; the 
     }
     return some;
 }
+int album_room(void) {                           // (asked every few frames: so it is also when what is needed elsewhere goes back)
+    if (is_needed_elsewhere() && !pthread_mutex_trylock(&g_slots_lock)) {
+        give_slots(FEWEST);
+        pthread_mutex_unlock(&g_slots_lock);
+    }
+    return g_slots + (may_grow() ? AT_ONCE : 0) - 2;                          // (one is being filled)
+}
 static void more_slots(void) {
     if (!may_grow()) return;
     const size_t size = (size_t)AT_ONCE * ALBUM_PAGE;
     // Beside the heap, as long as nobody needs that. Once the heap has been full, what the processor reads fast is the game's: a page is only read when one of its pictures
     // is wanted, but how everybody moves is in every turn of the town. (Up to 0.4.5 the pages had 15 MB of it, and the game's own things were in the slow memory.)
-    uint8_t *data = heap_is_full() && g_slots >= FEWEST ? spare_take_slow(size) : spare_take_fast(size, 16);
+    // And what the heap has free inside, once everything is there, is as good as any
+    const bool in_heap = g_slots >= FEWEST && is_scarce() && heap_left() >= (size_t)HEAP_MORE_MB << 20;
+    uint8_t *data = in_heap ? heap_take_spare(size) : heap_is_full() && g_slots >= FEWEST ? spare_take_slow(size) : spare_take_fast(size, 16);
+    if (!data && in_heap) return;
     if (!data) data = g_slots < FEWEST || !heap_is_full() ? heap_take_to_keep(size) : heap_take_spare(size);
     if (!data) return;
-    for (int i = 0; i < AT_ONCE; i++) g_slot[g_slots++] = (Slot){ data + i * ALBUM_PAGE, -1 };
+    for (int i = 0; i < AT_ONCE; i++) g_slot[g_slots++] = (Slot){ data + i * ALBUM_PAGE, -1, in_heap };
 }
 static int slot_for(int page) {                  // an empty one, or the one that was not used for the longest time
     int oldest = -1;
     static bool moved;                           // (out of the game's way, see above)
     if (heap_is_full() && !moved) { give_slots(FEWEST); moved = g_slots <= FEWEST; }
-    if (g_slots > FEWEST && (heap_is_full() || spare_is_short()) && spare_left() < (size_t)SPARE_LEAST_MB << 20) give_slots(FEWEST);         // (the game needs it more)
+    if (is_needed_elsewhere()) give_slots(FEWEST);
     for (int round = 0; round < 2; round++) {
         for (int i = 0; i < g_slots; i++) {
             if (i == g_new.slot) continue;

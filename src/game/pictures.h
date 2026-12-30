@@ -10,6 +10,10 @@ bool pictures_read_ahead(const void *all_pages, const void *name, float distance
 void pictures_new_frame(void);
 void pictures_when_idle(bool (*work)(void));     // what the thread does when nobody waits for a picture, a little at a time; false: nothing
 void pictures_wake(void);                        // there is something for it
+int pictures_in_album(const void *name);          // which one of the album is read for it, or -1
+bool pictures_are_prepared(const void *name);     // nothing is left to do for the next
+uint8_t *pictures_file(const char *file, uint32_t *size);                     // one file of the game's, whole, for the frame: "homer_menu.rgb"; NULL: there is none
+void pictures_file_done(uint8_t *data);
 bool pictures_prepare(const void *name);         // the thread, in that time: into the album, and a small one of it (content/small.c)
 typedef struct { unsigned read, ms, waiting, at_once, missing, frames, small; } PicturesRead;       // read: by the thread, in so many ms; at_once: by the game, in its frame;
                                                  // missing: so many times something was to be drawn whose picture wasn't there yet, in so many frames; small: so many times a small one was shown for the time being

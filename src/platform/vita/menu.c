@@ -10,6 +10,7 @@
 #include "../../gfx/gl_vita.h"
 #include "../../server/towns.h"
 #include "../../ui/chooser.h"
+#include "../../ui/fixmenu.h"
 #include "../../ui/pause.h"
 #include <psp2/ctrl.h>
 #include <psp2/display.h>
@@ -27,6 +28,9 @@
 #include <vitaGL.h>
 
 // ---- the screen: two pictures in video memory, shown in turn --------------------------------------------------------
+#ifndef QUICK_MS
+#define QUICK_MS 250                              // a frame below this is a quick one: the game has nothing big to do any more
+#endif
 #ifndef UI_FOLDER                                  // (the bench has it elsewhere)
 #define UI_FOLDER "app0:ui/"
 #endif
@@ -238,7 +242,7 @@ static void wait_for_town(void) {
             plat_sleep_ms(17);
         }
         uint32_t slowest = watch_slowest();      // (of the frames since the last call; one that isn't over counts as well)
-        if (slowest > 250) quick_since = 0;
+        if (slowest > QUICK_MS) quick_since = 0;
         else if (!quick_since) quick_since = now;
         if (game_stage() == GAME_IN_TOWN && quick_since && now - quick_since > 500) { loading_done(now); break; }
         if (quick_since && now - quick_since > (towns_served() ? 6000 : 40000)) { LOGW("menu", "the game doesn't get on: its own picture is shown"); break; }
@@ -338,7 +342,8 @@ void menu_towns(void) {
 }
 
 // ---- the START menu: what is in it is in src/ui/pause.c ------------------------------------------------------------------
-MenuAnswer menu_pause(void) {
+bool menu_asks(void) { return !g_open && !g_leads && g_shown[1] && fixmenu_wanted(); }
+MenuAnswer menu_pause(bool asks) {
     if (g_open || g_leads) return MENU_GO_ON;    // (the menu of the loading is there or about to be, and it draws in the same pictures)
     SceDisplayFrameBuf fb;
     memset(&fb, 0, sizeof fb);
@@ -348,9 +353,10 @@ MenuAnswer menu_pause(void) {
     uint32_t *seen = take_picture((size_t)fb.pitch * fb.height * 4);
     if (seen) { memcpy(seen, fb.base, (size_t)fb.pitch * fb.height * 4); picture_fit(g_back, seen, (int)fb.pitch, (int)fb.width, (int)fb.height); heap_give(seen); }
     else plain_back();
-    pause_open();
+    if (asks) pause_open_asking(); else pause_open();
     forget_pressed();
     slide(pause_view(corner()), true);
+    if (asks) forget_pressed();                  // (it comes by itself: what is pressed for the game meanwhile is no answer)
     PauseAnswer answer = PAUSE_STAYS;
     uint64_t touched = plat_ms();
     for (int since = 1; answer == PAUSE_STAYS; since++) {
@@ -368,6 +374,7 @@ MenuAnswer menu_pause(void) {
         if (plat_ms() - touched < MENU_AWAKE_MS) sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
     }
     slide(pause_view(corner()), false);
+    if (asks) fixmenu_close();
     end();
     // Not the button that closed the menu goes to the game, or opens it again
     SceCtrlData pad;

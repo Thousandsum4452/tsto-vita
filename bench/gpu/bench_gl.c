@@ -2,6 +2,7 @@
 #include "bench_gl.h"
 #include "gpu.h"
 #include "../../src/core/log.h"
+#include "../../src/core/settings.h"
 #include "../../src/gfx/batch.h"
 #include "../../src/gfx/gl_vita.h"
 #include "../../src/gfx/shaders.h"
@@ -25,6 +26,7 @@ void bench_gl_start(void) {
     vglSetCircularPoolSize(VERTICES_MB << 20);
     vglInitExtended(0, bench_real_width, bench_real_height, KEEP_FREE_MB << 20, SCE_GXM_MULTISAMPLE_NONE);
     gl_screen(bench_width, bench_height, bench_real_width, bench_real_height);
+    gl_squeeze(settings_number("squeezed-pictures", 0) != 0);
     if (!getenv("BENCH_LATE_SHADERS")) shaders_prepare();          // set: only when the game asks, as in 0.2.4
 }
 

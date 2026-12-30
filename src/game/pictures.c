@@ -25,6 +25,8 @@
 #include "../content/album.h"
 #include "../content/small.h"
 #include "../gfx/batch.h"
+#include "../gfx/gl_vita.h"
+#include "../gfx/squeeze.h"
 #include "../android/bionic.h"
 #include "../core/hand.h"
 #include "../core/log.h"
@@ -34,6 +36,7 @@
 #include <stdbool.h>
 #include <stdlib.h>
 #include <string.h>
+#include <zlib.h>
 
 typedef struct { uint32_t a[3]; } Name;
 typedef struct { uint32_t page, a; float u, v; uint32_t b[2]; int w, h, page_w, page_h; } Entry;                                     // a place in a page. w, h: of the picture in it
@@ -128,8 +131,68 @@ static uint8_t *take_locked(uint32_t n) {
     pthread_mutex_unlock(&g_lock);
     return data;
 }
-static bool from_album(const Name *name, uint8_t **data, uint32_t *size) {
-    const int i = album_find(key_of(name));
+// Squeezed (gfx/squeeze.c), as far as they go into such a page: the album has them that way as well, beside the others. They are made when nothing else is to be done, and those
+// that are wanted before it on the way, quickly (the good ones take 25 ms on a Vita)
+enum { SQUEEZED = 0x5153, WIDE = 128 };          // in the picture's `kind`
+#define SQUEEZED_NAME 0x9e3779b97f4a7c15ull
+static bool is_squeezed(const PictureFile *f) { return f->kind[0] == SQUEEZED && f->kind[1] == SQUEEZED; }
+static bool goes_squeezed(int w, int h) { return gl_squeezes() && (w >= WIDE || h >= WIDE) && !(w <= 256 && h > 256); }          // (the high ones have small pages)
+static bool is_16_bits(const PictureFile *f, uint32_t size) {
+    const uint32_t points = (uint32_t)f->w * f->h, bytes = size - (uint32_t)sizeof *f;
+    return bytes >= points * 2 && bytes < points * 3;
+}
+int pictures_in_album(const void *name) {
+    Name n;
+    memcpy(&n, name, sizeof n);
+    const uint64_t key = key_of(&n);
+    const int squeezed = gl_squeezes() ? album_find(key ^ SQUEEZED_NAME) : -1;
+    return squeezed >= 0 ? squeezed : album_find(key);
+}
+static bool lacks_squeezed(uint64_t key) {
+    const int i = gl_squeezes() ? album_find(key) : -1;
+    if (i < 0) return false;
+    const AlbumPicture p = album_picture(i);
+    return goes_squeezed(p.w, p.h) && album_find(key ^ SQUEEZED_NAME) < 0 && p.size - sizeof(PictureFile) < (uint32_t)p.w * p.h * 3;
+}
+static uint8_t *squeeze_file(const PictureFile *f, bool quick, uint32_t *size) {
+    *size = (uint32_t)sizeof *f + squeezed_size(f->w, f->h);
+    PictureFile *to = (PictureFile *)(void *)take_locked(*size);
+    if (!to) return NULL;
+    *to = (PictureFile){ .kind = { SQUEEZED, SQUEEZED }, .w = f->w, .h = f->h };
+    squeeze((const uint16_t *)(const void *)f->pixels, f->w, f->h, quick, to->pixels);
+    return (uint8_t *)to;
+}
+static void give_locked(uint8_t *data) { pthread_mutex_lock(&g_lock); give(data); pthread_mutex_unlock(&g_lock); }
+static void put_squeezed(uint64_t key, const PictureFile *f, uint32_t size) {
+    if (!is_16_bits(f, size)) return;
+    uint32_t n;
+    uint8_t *data = squeeze_file(f, false, &n);
+    z_stream z = { 0 };
+    const uint32_t room = n + 1024;
+    uint8_t *packed = data ? heap_take(room) : NULL;
+    if (packed && deflateInit2(&z, 6, Z_DEFLATED, -15, 8, Z_DEFAULT_STRATEGY) == Z_OK) {
+        z.next_in = data;
+        z.avail_in = n;
+        z.next_out = packed;
+        z.avail_out = room;
+        if (deflate(&z, Z_FINISH) == Z_STREAM_END) album_add(key ^ SQUEEZED_NAME, packed, (uint32_t)z.total_out, n, f->w, f->h);
+        deflateEnd(&z);
+    }
+    heap_give(packed);
+    give_locked(data);
+}
+// (the thread) On the way to a squeezed page, when the album has it only as it was. No memory: it stays as it is, and is squeezed when it is put there
+static void squeeze_on_the_way(uint8_t **data, uint32_t *size) {
+    const PictureFile *f = (const PictureFile *)(const void *)*data;
+    if (is_squeezed(f) || !goes_squeezed(f->w, f->h) || !is_16_bits(f, *size)) return;
+    uint32_t n;
+    uint8_t *squeezed = squeeze_file(f, true, &n);
+    if (!squeezed) return;
+    give_locked(*data);
+    *data = squeezed;
+    *size = n;
+}
+static bool from_album(int i, uint8_t **data, uint32_t *size) {
     if (i < 0) return false;
     *size = album_picture(i).size;
     *data = *size >= sizeof(PictureFile) && *size <= MOST_BYTES ? take_locked(*size) : NULL;
@@ -151,12 +214,28 @@ static bool from_package(Files *files, const Name *name, uint8_t **data, uint32_
     return ok;
 }
 static Files *g_files;
+static void (*g_name_file)(Name *n, const char *text);
+uint8_t *pictures_file(const char *file, uint32_t *size) {
+    Name n = { { 0 } };
+    uint8_t *data = NULL;
+    if (!g_files || !g_name_file) return NULL;
+    g_name_file(&n, file);
+    if (from_package(g_files, &n, &data, size)) return data;
+    if (data) give_locked(data);
+    return NULL;
+}
+void pictures_file_done(uint8_t *data) { if (data) give_locked(data); }
 static void add_small(const Name *n, const uint8_t *data, uint32_t size) {     // (the thread that reads)
     const PictureFile *p = (const PictureFile *)(const void *)data;
     const uint64_t key = key_of(n);
     if (small_is_full() || small_has(key) || is_moving(n) || size < sizeof *p) return;
-    const uint32_t points = (uint32_t)p->w * p->h, bytes = size - (uint32_t)sizeof *p;
-    if (bytes >= points * 2 && bytes < points * 3) small_add(key, (const uint16_t *)(const void *)p->pixels, p->w, p->h);      // (16 bits a point)
+    if (!is_squeezed(p) && is_16_bits(p, size)) small_add(key, (const uint16_t *)(const void *)p->pixels, p->w, p->h);      // (16 bits a point)
+}
+bool pictures_are_prepared(const void *name) {
+    Name n;
+    memcpy(&n, name, sizeof n);
+    const uint64_t key = key_of(&n);
+    return album_find(key) >= 0 && (small_has(key) || small_is_full()) && !lacks_squeezed(key);
 }
 bool pictures_prepare(const void *name) {
     uint8_t *data = NULL;
@@ -166,13 +245,15 @@ bool pictures_prepare(const void *name) {
     if (!g_files) return false;
     const uint64_t key = key_of(&n);
     const bool was_there = album_find(key) >= 0;
-    if (was_there && (small_has(key) || small_is_full())) return false;
-    const bool ok = (was_there && from_album(&n, &data, &size)) || from_package(g_files, &n, &data, &size);
+    if (pictures_are_prepared(name)) return false;
+    const bool ok = (was_there && from_album(album_find(key), &data, &size)) || from_package(g_files, &n, &data, &size);
     if (ok) add_small(&n, data, size);
+    const bool squeezes = ok && lacks_squeezed(key);
+    if (squeezes) put_squeezed(key, (const PictureFile *)(const void *)data, size);
     pthread_mutex_lock(&g_lock);
     give(data);
     pthread_mutex_unlock(&g_lock);
-    return ok && !was_there;
+    return ok && (!was_there || squeezes);
 }
 static bool (*g_idle)(void);
 void pictures_when_idle(bool (*work)(void)) { g_idle = work; }
@@ -209,7 +290,7 @@ static bool put_missed(void) {
     const Name name = g_missed[g_missed_done % MISSED];
     g_missed_done += is;
     pthread_mutex_unlock(&g_lock);
-    if (is && album_find(key_of(&name)) < 0) pictures_prepare(&name);
+    if (is) pictures_prepare(&name);
     return is;
 }
 
@@ -244,9 +325,10 @@ static void *read_pictures(void *unused) {
         const uint64_t begun = plat_us();
         uint8_t *data = NULL;
         uint32_t size = 0;
-        const bool ok = from_album(&name, &data, &size) || from_package(files, &name, &data, &size);
+        const bool ok = from_album(pictures_in_album(&name), &data, &size) || from_package(files, &name, &data, &size);
         // One that was wanted before it was here gets its small one at once: then nobody waits for it a second time, also when the game is never at rest
         if (ok && __atomic_load_n(&p->needed, __ATOMIC_RELAXED)) add_small(&name, data, size);
+        if (ok) squeeze_on_the_way(&data, &size);
         const uint32_t us = (uint32_t)(plat_us() - begun);
         pthread_mutex_lock(&g_lock);
         p->data = data;
@@ -340,7 +422,9 @@ static void load_now(Pages *p, const Name *name, uint32_t place, const Wanted *w
     const Decoded before = *g_decoded;
     g_given = data;
     batch_aside(data != NULL);
+    batch_squeezed(data && is_squeezed(data));
     g_load(p, name, place, wanted);
+    batch_squeezed(false);
     batch_aside(false);
     g_given = NULL;
     if (data) *g_decoded = before;
@@ -348,8 +432,10 @@ static void load_now(Pages *p, const Name *name, uint32_t place, const Wanted *w
     clear_edge(p, e, w, h);
 }
 
-static bool is_right(const Pages *p, const PictureFile *f, uint32_t size) {
-    return size >= sizeof *f && f->w && f->h && f->w <= p->w && f->h <= p->h && size - sizeof *f >= bytes_of(p, f->w, f->h);
+static bool is_right(const Pages *p, const Entry *e, const PictureFile *f, uint32_t size) {
+    if (size < sizeof *f || !f->w || !f->h || f->w > p->w || f->h > p->h) return false;
+    if (is_squeezed(f)) return e->page_w == GL_SQUEEZED_SIDE && size - sizeof *f >= squeezed_size(f->w, f->h);
+    return size - sizeof *f >= bytes_of(p, f->w, f->h);
 }
 static bool town_is_new(void) { enum { FIRST_TURNS = 4 }; return pace_turn() < FIRST_TURNS; }
 // false: it isn't one for the thread
@@ -376,14 +462,15 @@ static bool may_upload(uint32_t most_us) { return g_upload_us < most_us && hand_
 static void load_picture(Pages *p, const Picture *one) {
     const uint64_t begun = plat_us();
     const PictureFile *data = (const PictureFile *)(const void *)one->data;
-    load_now(p, &one->name, one->place, &one->wanted, one->state == THERE && is_right(p, data, one->size) ? data : NULL);
+    load_now(p, &one->name, one->place, &one->wanted, one->state == THERE && is_right(p, p->places[one->place], data, one->size) ? data : NULL);
     g_upload_us += (uint32_t)(plat_us() - begun);
 }
 static void load(Pages *p, const Name *name, uint32_t place, const Wanted *wanted) {
-    const bool in_album = is_whole_file(wanted) && album_find(key_of(name)) >= 0, first = town_is_new();
+    const int number = is_whole_file(wanted) ? pictures_in_album(name) : -1;
+    const bool in_album = number >= 0, first = town_is_new();
     if (in_album && first) {
         Picture now = { .state = THERE, .name = *name, .place = place, .wanted = *wanted };
-        if (from_album(name, &now.data, &now.size)) {
+        if (from_album(number, &now.data, &now.size)) {
             load_picture(p, &now);
             give_later(now.data);
             g_count.at_once++;
@@ -639,7 +726,9 @@ PicturesRead pictures_count(void) {
 #define UPLOAD 0x198d380u                        // glTexSubImage2D, as the game calls it
 #define FILL 0x1351220u                          // in LOAD: is the new picture as big as the one before? Else the whole place is filled with nothing
 #define DECODED 0x1a57390u
+#define NAME_FILE 0x12dc014u
 void pictures_apply(const SoModule *m) {
+    static const uint32_t name_file[4] = { 0xe92d4c10u, 0xe28db008u, 0xe1a04000u, 0xe3a00000u };
     static const struct { uint32_t at, code[4]; } known[] = {
         { LOAD, { 0xe92d4ff0u, 0xe28db01cu, 0xe24dd004u, 0xed2d8b08u } }, { DECODE, { 0xe92d4df0u, 0xe28db018u, 0xe24dd010u, 0xe5900658u } },
         { LOOK_UP, { 0xe92d4df0u, 0xe28db018u, 0xe1a05000u, 0xe5d00080u } }, { LET_GO, { 0xe92d4c10u, 0xe28db008u, 0xe1a04000u, 0xe590001cu } },
@@ -651,6 +740,7 @@ void pictures_apply(const SoModule *m) {
             LOGW("patch", "all pictures are read in the frame: the library is not the one it was written for (%#x)", (unsigned)known[i].at);
             return;
         }
+    if (!memcmp((const void *)(m->base + NAME_FILE), name_file, sizeof name_file)) g_name_file = (void (*)(Name *, const char *))(m->base + NAME_FILE);
     g_upload = (void (*)(uint32_t, int, int, int, int, int, uint32_t, uint32_t, const void *))(m->base + UPLOAD);
     g_decoded = (Decoded *)(m->base + DECODED);
     g_look_up = (const Entry *(*)(void *, const Name *))so_hook_keep(m->base + LOOK_UP, (void *)look_up);

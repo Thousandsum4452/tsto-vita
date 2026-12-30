@@ -3,6 +3,7 @@
 // The game has its icons in one sheet of 1024x1024 (package "menuatlas-iphone": scorpio_linear0.rgb, RGBA4444), and a list with the name and place of
 // each (scorpio_linear.xml). Others are files of their own in the packages of the game's events. Nothing of it comes with the app: it is cut out here, on the user's console, from the user's files.
 #include "gameicons.h"
+#include "pictures.h"
 #include "../gfx/gl_vita.h"
 #include "../content/packages.h"
 #include "../core/log.h"
@@ -84,12 +85,7 @@ static const Source g_sources[] = {
     { UI_STORE, NULL, "ICO_MHUD_InventoryButton" }, { UI_USUAL, NULL, "ICO_GENR_MysteryDonut" } };
 enum { SOURCES = sizeof g_sources / sizeof *g_sources };
 
-static bool read_picture(GameIcon *to, const Zip *z, const char *name) {     // a file of its own: 8 bytes with its size at 4 and 6, then RGBA with 4 bits each, or 8
-    char file[80];
-    size_t size = 0;
-    snprintf(file, sizeof file, "%s.rgb", name);
-    const ZipEntry *at = zip_find(z, file);
-    uint8_t *data = at ? zip_read((Zip *)(uintptr_t)z, at, &size) : NULL;
+static bool picture_of(GameIcon *to, const uint8_t *data, size_t size) {     // a file of its own: 8 bytes with its size at 4 and 6, then RGBA with 4 bits each, or 8
     const int w = data && size > 8 ? data[4] | data[5] << 8 : 0, h = data && size > 8 ? data[6] | data[7] << 8 : 0;
     const size_t points = (size_t)w * (size_t)h;
     const int bytes = !points || w > 512 || h > 512 ? 0 : size >= 8 + points * 4 ? 4 : size >= 8 + points * 2 ? 2 : 0;
@@ -101,8 +97,17 @@ static bool read_picture(GameIcon *to, const Zip *z, const char *name) {     // 
         else { const uint32_t v = p[0] | (uint32_t)p[1] << 8; for (int k = 0; k < 4; k++) c[k] = (v >> (12 - 4 * k) & 15) * 17; }
         to->pixels[i] = c[3] << 24 | c[2] * c[3] / 255 << 16 | c[1] * c[3] / 255 << 8 | c[0] * c[3] / 255;
     }
-    free(data);
     return to->pixels != NULL;
+}
+static bool read_picture(GameIcon *to, const Zip *z, const char *name) {
+    char file[80];
+    size_t size = 0;
+    snprintf(file, sizeof file, "%s.rgb", name);
+    const ZipEntry *at = zip_find(z, file);
+    uint8_t *data = at ? zip_read((Zip *)(uintptr_t)z, at, &size) : NULL;
+    const bool ok = picture_of(to, data, size);
+    free(data);
+    return ok;
 }
 static uint32_t over(uint32_t below, uint32_t c) {
     uint32_t out = 0;
@@ -146,6 +151,49 @@ static void into_tile(uint32_t *tile, const GameIcon *p) {
         for (int s = 0; s < 4; s++) c |= (uint32_t)(sum[s] / (FINE * FINE) + 0.5f) << 8 * s;
         tile[y * UI_TILE_W + x] = c;
     }
+}
+bool gameicons_face(const char *name, uint32_t *tile) {
+    uint32_t size = 0;
+    GameIcon p;
+    if (!name) return false;
+    uint8_t *data = pictures_file(name, &size);
+    const bool ok = picture_of(&p, data, size);
+    if (ok) into_tile(tile, &p);
+    if (ok) free(p.pixels);
+    pictures_file_done(data);
+    return ok;
+}
+// How much of the point `far` away belongs to this one, so that a picture made larger stays sharp (Catmull-Rom)
+static float near_by(float far) {
+    far = fabsf(far);
+    return far < 1 ? (1.5f * far - 2.5f) * far * far + 1 : far < 2 ? ((-0.5f * far + 2.5f) * far - 4) * far + 2 : 0;
+}
+GameIcon gameicons_large(const char *name, int w, int h) {
+    uint32_t bytes = 0;
+    GameIcon p, to = { 0 };
+    uint8_t *data = pictures_file(name, &bytes);
+    const bool ok = picture_of(&p, data, bytes);
+    pictures_file_done(data);
+    if (!ok) return to;
+    const float size = fminf((float)w / (float)p.w, (float)h / (float)p.h);
+    to = (GameIcon){ NULL, (int)((float)p.w * size), (int)((float)p.h * size) };
+    to.pixels = malloc((size_t)(to.w * to.h) * sizeof *to.pixels);
+    for (int y = 0; to.pixels && y < to.h; y++) for (int x = 0; x < to.w; x++) {
+        const float fx = ((float)x + 0.5f) / size - 0.5f, fy = ((float)y + 0.5f) / size - 0.5f;
+        const int ix = (int)floorf(fx) - 1, iy = (int)floorf(fy) - 1;
+        float sum[4] = { 0 };
+        for (int j = iy; j < iy + 4; j++) for (int i = ix; i < ix + 4; i++) {
+            if (i < 0 || j < 0 || i >= p.w || j >= p.h) continue;
+            const float much = near_by(fx - (float)i) * near_by(fy - (float)j);
+            for (int k = 0; k < 4; k++) sum[k] += much * (float)(p.pixels[j * p.w + i] >> 8 * k & 255);
+        }
+        const float solid = fminf(255, fmaxf(0, sum[3]));
+        uint32_t c = (uint32_t)(solid + 0.5f) << 24;
+        for (int k = 0; k < 3; k++) c |= (uint32_t)(fminf(solid, fmaxf(0, sum[k])) + 0.5f) << 8 * k;
+        to.pixels[y * to.w + x] = c;
+    }
+    free(p.pixels);
+    return to;
 }
 void gameicons_for_menu(const char *file, int packages) {
     enum { POINTS = UI_TILE_W * UI_TILE_H };

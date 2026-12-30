@@ -50,6 +50,14 @@ bool view_misses(const Stand *s) {
     const float side = s->wide * g_view.across + EDGE, down = s->wide * g_view.down + EDGE;
     return sx < -side || sx > g_w + side || sy < -down || sy > g_h + down + s->high * g_view.up;
 }
+bool view_where(float x, float z, float *on_x, float *on_y) {
+    if (!g_ground_at) return false;
+    if (!g_view.known) look();
+    const float gx = x - g_view.x, gy = z - g_view.y;
+    *on_x = gx * g_view.ax + gy * g_view.bx;
+    *on_y = gx * g_view.ay + gy * g_view.by;
+    return g_view.right;
+}
 bool view_moved(void) {
     if (!g_ground_at) return true;
     if (!g_view.known) look();

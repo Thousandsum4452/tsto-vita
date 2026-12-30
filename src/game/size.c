@@ -68,8 +68,32 @@ void size_frame(void) {
     LOGI("size", "the game's buttons are %d %% as big now%s", (int)(g_factor[g_want] * 100 + 0.5f), shown ? "" : ", when they are shown next");
 }
 
-// The scratch ticket always has the usual size. What is scratched away is a picture of its own there, made for that size: in a larger window it covered only a part of
-// the ticket, beside its place, and was touched somewhere else than it was seen. (0.4.4 and 0.4.5)
+// The scratch ticket's window always has the usual size. What is scratched away is a picture of its own there, which doesn't know of the window's measure: in a larger window it
+// covered only a part of the ticket, beside its place, and was touched somewhere else than it was seen. (0.4.4 and 0.4.5)
+//
+// But the ticket in it is twice as big as on a phone, as far as there is room above the list of prizes, and in the middle. The game can do that by itself: on a screen on which the
+// ticket is too high it makes it smaller, with all that is on it, with the picture that is scratched away and where that is touched. So it is told here that this is such a screen,
+// and gets another height for the ticket.
+#define TICKET_FITS 0x5be008u                    // is there room above the prizes for a ticket of the usual height?
+#define TICKET_TOP 0x5be1f4u                     // so far from the upper edge, a float
+enum { TIMES = 2, TOP = 32, BELOW = 6, GET_Y = 10 };
+static int ticket_height(void *prizes, int usual) {
+    const int room = (*(int (***)(void *))prizes)[GET_Y](prizes) - TOP - BELOW;
+    return usual * TIMES < room ? usual * TIMES : room > 0 ? room : usual;
+}
+static void bigger_ticket(uintptr_t base) {
+    static const uint32_t was[7] = { 0xe5901000u, 0xe5911028u, 0xe12fff31u, 0xe1a05000u, 0xe59d0040u, 0xe1550000u, 0xaa0000d6u }, top_was = 0xe3a02000u;
+    const uint32_t code[7] = { 0xe59d1040u /* ldr r1, [sp, #64] */, 0xe59fc008u /* ldr ip, [pc, #8] */, 0xe12fff3cu /* blx ip */, 0xe1a05000u /* mov r5, r0 */, 0xea000001u /* b, to what comes after */,
+                               (uint32_t)(uintptr_t)ticket_height, 0 }, top = 0xe3a02442u /* mov r2, #32.0f */;
+    if (memcmp((const void *)(base + TICKET_FITS), was, sizeof was) || memcmp((const void *)(base + TICKET_TOP), &top_was, 4)) {
+        LOGW("patch", "the scratch ticket keeps its size: the library is not the one it was written for");
+        return;
+    }
+    plat_code_write((void *)(base + TICKET_FITS), code, sizeof code);
+    plat_flush_code((void *)(base + TICKET_FITS), sizeof code);
+    plat_code_write((void *)(base + TICKET_TOP), &top, sizeof top);
+    plat_flush_code((void *)(base + TICKET_TOP), sizeof top);
+}
 static void *(*g_open)(char *keeper, void *window, uint32_t a, int number, uint32_t b, uint32_t c, uint32_t d, uint32_t e);
 static float (*g_measure_of)(char *keeper, int number);
 static bool stays(int number) { return number == TICKET; }
@@ -99,5 +123,6 @@ void size_apply(const SoModule *m) {
         }
     g_base = m->base;
     g_open = (void *(*)(char *, void *, uint32_t, int, uint32_t, uint32_t, uint32_t, uint32_t))so_hook_keep(m->base + OPEN_WINDOW, (void *)open_window);
+    bigger_ticket(m->base);
     g_measure_of = (float (*)(char *, int))so_hook_keep(m->base + MEASURE_OF, (void *)measure_of);
 }

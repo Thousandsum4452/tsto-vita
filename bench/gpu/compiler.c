@@ -143,7 +143,7 @@ static Program *understand(const char *source, bool vertex, uint32_t *size) {
     p->params = (uint32_t)(sizeof(Program) - offsetof(Program, params));
     p->vertex = vertex;
     p->place = p->colour = p->texture = p->texture2 = -1;
-    p->uniform = p->alpha_test = -1;
+    p->uniform = p->alpha_test = p->full = -1;
     *size = p->size = (uint32_t)(sizeof(Program) + 32 * sizeof(Param) + 1024);
     g_nparams = 0;
     int next_input = 0, next_uniform = 0, next_texture = 0;
@@ -162,6 +162,7 @@ static Program *understand(const char *source, bool vertex, uint32_t *size) {
             int need = matrix ? 16 : components_of(d[i].type);
             if (need >= 3) next_uniform = (next_uniform + 3) & ~3;
             if (!strcmp(d[i].name, "diffuseColour")) p->uniform = (int16_t)next_uniform;
+            if (!strcmp(d[i].name, "fullColour")) p->full = (int16_t)next_uniform;
             if (!strcmp(d[i].name, "gAlphaTestVal")) p->alpha_test = (int16_t)next_uniform;
             if (matrix) p->matrix_first = next_uniform == 0;
             add_param(p, &d[i], SCE_GXM_PARAMETER_CATEGORY_UNIFORM, next_uniform);
@@ -176,7 +177,7 @@ static Program *understand(const char *source, bool vertex, uint32_t *size) {
                     if (is(i + 2, param_name(params_of(p) + k))) p->out[d[o].semantic] = (uint8_t)(1 + params_of(p)[k].resource);
             }
         if (vertex && is(i, "position") && is(i + 1, ".")) p->uses_position = true;
-        if (!vertex && is(i + 1, ".") && is(i + 3, "=") && (is(i + 2, "xyz") || is(i + 2, "rgb"))) {
+        if (!vertex && is(i + 1, ".") && is(i + 3, "=") && !(is(i + 4, g_tok[i].s) && is(i + 6, g_tok[i + 2].s)) && (is(i + 2, "xyz") || is(i + 2, "rgb"))) {
             if (is(i, "b") || is(i, "lBlendColour")) p->only_alpha2 = true; else p->only_alpha = true;
         }
     }

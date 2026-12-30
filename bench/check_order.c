@@ -244,7 +244,7 @@ void check_order(uintptr_t base) {
         plat_flush_code(of_faraway, sizeof ours);
         put_in(base + 0x1005e30u, (void *)link_all, &g_link);
         put_in(base + 0x10ad468u, (void *)turn, &g_turn);
-    } else printf("check_order: PROBLEM the buildings far away get their turn in every frame\n");
+    } else printf("check_order: the turns of buildings far away are not looked at (pace.c gives them now)\n");
     put_in(base + 0x1347d5cu, (void *)share, &g_share);
     g_get = (Get)(base + 0x11bbd2cu);
     g_give_back = (GiveBack)so_symbol_any("_ZdaPv");

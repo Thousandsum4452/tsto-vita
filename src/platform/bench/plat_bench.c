@@ -40,10 +40,16 @@ const char *plat_data_dir(void) {
     const char *d = getenv("TSTO_BENCH_DIR");
     return d && *d ? d : "bench-data";
 }
-uint64_t plat_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000 + (uint64_t)t.tv_nsec / 1000000; }
+uint64_t plat_ms(void) { return plat_us() / 1000; }
 void plat_sleep_ms(unsigned ms) { usleep(ms * 1000u); }
+static uint64_t real_us(void);
+void plat_wait_for_screen(void) { usleep(16667 - (useconds_t)(real_us() % 16667)); }
 bool plat_is_bench(void) { return true; }
-uint64_t plat_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000 + (uint64_t)t.tv_nsec / 1000; }
+// BENCH_FAST=8: from bench_go_fast() on the game's time goes so many times as fast (quicker dialogues, for "playall")
+static int64_t g_fast_from, g_fast_by;
+static uint64_t real_us(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (uint64_t)t.tv_sec * 1000000 + (uint64_t)t.tv_nsec / 1000; }
+void bench_go_fast(int times) { if (!g_fast_by) { g_fast_from = (int64_t)real_us(); g_fast_by = times; } }
+uint64_t plat_us(void) { const uint64_t t = real_us(); return g_fast_by > 1 ? t + (uint64_t)(((int64_t)t - g_fast_from) * (g_fast_by - 1)) : t; }
 int64_t bench_later_us;                          // the real clock goes ahead by this: a standby, or a later day
 int64_t plat_realtime_us(void) { struct timeval tv; gettimeofday(&tv, NULL); return (int64_t)tv.tv_sec * 1000000 + tv.tv_usec + bench_later_us; }
 int32_t plat_utc_offset_s(void) {

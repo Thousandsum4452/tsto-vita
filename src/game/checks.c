@@ -15,6 +15,7 @@
 //    biggest town. It gets a list with only that kind (groups.c).
 #include "checks.h"
 #include "groups.h"
+#include "shop.h"
 #include "../core/log.h"
 #include "../platform/platform.h"
 #include <stddef.h>
@@ -50,8 +51,14 @@ void checks_new_frame(void) {
     uint64_t now = plat_ms();
     if (!g_tab && now - g_last < QUIET_MS && now - g_first < LATEST_MS) return;
     if (*(Manager **)(g_base + MANAGER) != g_manager) { g_manager = NULL; return; }                 // (the town was left)
-    if (g_tab < g_manager->tabs_end - g_manager->tabs) { ((void (*)(const Manager *, int))(g_base + COUNT_TAB))(g_manager, g_tab++); return; }
+    shop_counting(true, !g_tab);
+    if (g_tab < g_manager->tabs_end - g_manager->tabs) {
+        ((void (*)(const Manager *, int))(g_base + COUNT_TAB))(g_manager, g_tab++);
+        shop_counting(false, false);
+        return;
+    }
     ((void (*)(void))(g_base + COUNT_SUM))();
+    shop_counting(false, false);
     g_tab = 0;
     g_first = g_last = now;
     if (!g_again) g_manager = NULL;

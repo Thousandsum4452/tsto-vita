@@ -29,4 +29,8 @@ void *towns_read(const char *file, size_t *n);   // that file as a whole (malloc
 
 bool towns_new(char *name, size_t n);            // an empty one: "Town 3"
 bool towns_copy(const char *from, char *name, size_t n);  // "Town 1 copy"
+bool towns_copy_as(const char *from, const char *word, char *name, size_t n);          // "Town 1 WORD"
+// A copy for trying things out ("Town 1 test"): from now on that one is played and saved, and the town itself stays as it was saved last
+bool towns_is_test(void);
+bool towns_make_test(void);
 bool towns_delete(const char *name);

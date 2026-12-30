@@ -20,7 +20,7 @@
 #include <string.h>
 
 typedef struct { uint32_t text, end, whole; } Name;                          // the game's name of a file
-enum { EVERY = 6, LOOK_UPS = 8, WISHES = 24, LATER_MS = 6000, REST_MS = 3 };
+enum { EVERY = 6, LOOK_UPS = 8, LOOK_AGAIN = 64, WISHES = 24, LATER_MS = 6000, REST_MS = 3 };
 #define AROUND 1.35f                             // from the middle of the picture, in parts of the way from corner to corner. (Up to 0.7 everything is awake)
 #define AHEAD 12.0f                              // and shifted by as much as the map moves in so many looks
 
@@ -28,7 +28,6 @@ enum { EVERY = 6, LOOK_UPS = 8, WISHES = 24, LATER_MS = 6000, REST_MS = 3 };
 static struct { int page[WISHES], n; } g_wish;
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;
 
-static uint64_t key_of(const Name *n) { return album_name(packed_text(n->text), packed_text(n->end)); }
 static float g_how_far[ALBUM_PAGES];             // the nearest building with a picture in it. 0: none is near
 static int nearer(const void *a, const void *b) {
     const float x = g_how_far[*(const uint16_t *)a], y = g_how_far[*(const uint16_t *)b];
@@ -50,9 +49,9 @@ static bool look(void) {                         // true: there is something for
     for (int i = 0; i < all.n; i++) {
         const float dx = fabsf(all.stand[i].x - x), dz = fabsf(all.stand[i].z - z);
         if (dx > most || dz > most) continue;
-        if (!all.album[i]) {                     // (not looked up yet, or not in it: now and then once more)
+        if (!all.album[i] || ((unsigned)i + looks) % LOOK_AGAIN == 0) {      // (not looked up yet, or not in it: now and then once more. Or it may be squeezed by now)
             const Name *name = ((unsigned)i + looks) % LOOK_UPS ? NULL : faraway_picture(i);
-            const int p = name && name->text ? album_find(key_of(name)) : -1;
+            const int p = name && name->text ? pictures_in_album(name) : -1;
             if (p < 0) continue;
             all.album[i] = (uint16_t)(album_picture(p).at / ALBUM_PAGE + 1);
         }
@@ -128,8 +127,7 @@ static bool put_one(void) {                      // (the thread's)
     }
     while (g_missing.at < g_missing.n) {
         const Name *name = &g_missing.all[g_missing.at++].name;
-        const uint64_t key = key_of(name);
-        if (album_find(key) >= 0 && (small_has(key) || small_is_full())) continue;
+        if (pictures_are_prepared(name)) continue;
         if (pictures_prepare(name)) g_missing.put++;
         plat_sleep_ms(REST_MS);
         return true;

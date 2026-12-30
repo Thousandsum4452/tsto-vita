@@ -1,13 +1,18 @@
 // See pause.h.
 #include "pause.h"
+#include "fixmenu.h"
+#include "missionmenu.h"
 #include "pictures.h"
+#include "../core/log.h"
 #include "../core/settings.h"
 #include "../game/donuts.h"
 #include "../game/events.h"
 #include "../game/language.h"
+#include "../game/missions.h"
 #include "../game/options.h"
 #include "../game/size.h"
 #include "../game/tour.h"
+#include "../server/towns.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -21,10 +26,10 @@ static const char *const g_sizes[SIZES] = { "normal", "bigger", "big", "very big
 static int look_set(void) { const int k = settings_number("menu-look", 0); return k < 0 || k >= UI_LOOKS ? 0 : k; }
 
 // What can be in a row of MAIN, CHEATS and VIDEO, with its sign. Before a town is open only those that make sense there
-enum { GO_ON, BACK, TO_CHEATS, TO_CONTROLS, TO_VIDEO, LOOK, OTHER_TOWN, CLOSE, GET_DONUTS, WHICH_EVENT, PICTURE, PERFORMANCE, SIZE, FPS, TEST, TO_CUSTOM, LOADING, TO_GAME, WHICH_LANGUAGE, MUSIC, EFFECTS, ASKS, ITEMS };
-static const uint8_t g_signs[ITEMS] = { UI_GO_ON, UI_GO_ON, UI_CHEATS, UI_CONTROLS, UI_VIDEO, UI_LOOK, UI_TOWN, UI_CLOSE, UI_DONUT, UI_EVENT, UI_PICTURE, UI_GO_ON, UI_SIZE, UI_FPS, UI_GO_ON, UI_PICTURE, UI_PICTURE, UI_TIPS, UI_TIPS, UI_GO_ON, UI_GO_ON, UI_DONUT };
+enum { GO_ON, BACK, TO_CHEATS, TO_CONTROLS, TO_VIDEO, LOOK, OTHER_TOWN, CLOSE, GET_DONUTS, WHICH_EVENT, PICTURE, PERFORMANCE, SIZE, FPS, TEST, TO_CUSTOM, LOADING, TO_GAME, WHICH_LANGUAGE, MUSIC, EFFECTS, ASKS, FRAME_RATE, SMOOTH_MAP, SQUEEZED, FIX_MISSIONS, MISSIONS, ITEMS };
+static const uint8_t g_signs[ITEMS] = { UI_GO_ON, UI_GO_ON, UI_CHEATS, UI_CONTROLS, UI_VIDEO, UI_LOOK, UI_TOWN, UI_CLOSE, UI_DONUT, UI_EVENT, UI_PICTURE, UI_GO_ON, UI_SIZE, UI_FPS, UI_GO_ON, UI_PICTURE, UI_PICTURE, UI_TIPS, UI_TIPS, UI_GO_ON, UI_GO_ON, UI_DONUT, UI_FPS, UI_FPS, UI_PICTURE, UI_GO_ON, UI_TOWN };
 static bool g_before;                            // no town is open yet
-typedef enum { MAIN, CHEATS, VIDEO, CUSTOM, GAME, WITH_ITEMS, EVENT = WITH_ITEMS, CONTROLS, STICKS, RESTART, LOADING_PICTURES, LANGUAGE, PAGES } PageName;
+typedef enum { MAIN, CHEATS, VIDEO, CUSTOM, GAME, WITH_ITEMS, EVENT = WITH_ITEMS, CONTROLS, STICKS, RESTART, LOADING_PICTURES, LANGUAGE, PAGES, MISSION_PAGES, FIX_PAGE } PageName;
 enum { GAMES_OWN, RANDOM, FIRST_PICTURE };       // the rows of LOADING_PICTURES
 static PictureName g_names[PICTURES_MOST];
 static int g_names_n;
@@ -34,9 +39,10 @@ enum { SLIDERS = 4, SWAPPED = SLIDERS, STICKS_USUAL, STICK_ROWS };           // 
 _Static_assert((int)VOLUME_STEPS == (int)UI_STEPS, "a slider has as many steps as a volume");
 static UiView g_view[PAGES];
 static PageName g_page;
-static struct { int event; bool sharp; } g_began;
+static struct { int event; bool sharp, squeezed; } g_began;
 static int g_donuts;
 static bool g_waits;                             // for the new button of the row that is picked in CONTROLS
+static bool g_no_missions;                       // there is no list of them just now
 static bool g_no_language;                       // one was asked for whose files aren't there
 
 static void row(PageName p, int i, const char *text, const char *value) {
@@ -88,7 +94,9 @@ const char *pause_tip(unsigned n) {              // what the buttons do, one aft
         if (pad_way(WAY_POINTER)) return stick_of(WAY_POINTER) ? UI_RIGHT_STICK " moves a pointer to anywhere else." : UI_LEFT_STICK " moves a pointer to anywhere else.";
     }
 }
-static bool needs_restart(void) { return sharp_set() != g_began.sharp || events_chosen() != g_began.event || language_now() != language_started(); }
+static bool squeezed_set(void) { return settings_number("squeezed-pictures", 0) != 0; }
+static bool picture_changed(void) { return sharp_set() != g_began.sharp || squeezed_set() != g_began.squeezed; }
+static bool needs_restart(void) { return picture_changed() || events_chosen() != g_began.event || language_now() != language_started(); }
 
 static void item(PageName p, int what, const char *text, const char *value) {
     UiView *v = &g_view[p];
@@ -105,28 +113,33 @@ static void fill(void) {                         // the rows, as things are now
     if (chosen == 0 && now && chosen == g_began.event) snprintf(text, sizeof text, "%s, %s", events_name(0), now);
     for (int p = 0; p < WITH_ITEMS; p++) g_view[p].n = 0;
     if (g_before) item(MAIN, BACK, "Back to my towns", ""); else item(MAIN, GO_ON, "Go on playing", "");
-    item(MAIN, TO_CHEATS, "Cheats", g_before ? "events" : "donuts, events");
+    item(MAIN, TO_CHEATS, "Cheats", g_before ? "events" : "donuts, events, mission fix");
     item(MAIN, TO_CONTROLS, "Controls", "buttons, sticks, tips");
     item(MAIN, TO_VIDEO, "Video", "picture, speed, size");
     item(MAIN, LOOK, "Menu look", player_look_name(look_set()));
     item(MAIN, TO_GAME, "Game", "sound, language");
     if (!g_before) { item(MAIN, OTHER_TOWN, "Another town", "saves this one"); item(MAIN, CLOSE, "Save and close", ""); }
     g_view[MAIN].main = true;
-    g_view[MAIN].title = g_before ? "Options" : "Paused";
+    g_view[MAIN].title = g_before ? "Options" : towns_is_test() ? "Paused: town for tests" : "Paused";
     static const char *const change = UI_CROSS " change      " UI_CIRCLE " back";
-    const char *const later = g_before ? (sharp_set() != g_began.sharp ? "For the picture the app starts anew when you play." : NULL) : needs_restart() ? "This comes after a restart (asked when you go on)." : NULL;
+    const char *const later = g_before ? (picture_changed() ? "For the picture the app starts anew when you play." : NULL) : needs_restart() ? "This comes after a restart (asked when you go on)." : NULL;
     g_view[MAIN].hint = later ? later : g_before ? UI_CROSS " choose      " UI_CIRCLE " back to my towns" : UI_CROSS " choose      " UI_CIRCLE " back to the game";
 
     char given[40];
     if (g_donuts) snprintf(given, sizeof given, "+ %d", g_donuts); else snprintf(given, sizeof given, "%d for free", DONUTS);
     if (!g_before) item(CHEATS, GET_DONUTS, "Get donuts", given);
     item(CHEATS, WHICH_EVENT, "Event", text);
+    if (!g_before) item(CHEATS, FIX_MISSIONS, "Fix missions", missions_fix_choice() == FIX_ON ? "on" : "that are stuck");
+    if (!g_before && settings_number("missions-menu", 0)) item(CHEATS, MISSIONS, "Missions", g_no_missions ? "not now" : "start any part");
     g_view[CHEATS].icon = UI_CHEATS;
     g_view[CHEATS].title = "Cheats";
     g_view[CHEATS].hint = later ? later : UI_CROSS " choose      " UI_CIRCLE " back";
 
     item(VIDEO, PICTURE, "Picture", sharp_set() ? "sharp" : "less work for the Vita");
     item(VIDEO, PERFORMANCE, "Performance mode", settings_number("performance", 1) ? "on" : "off");
+    item(VIDEO, FRAME_RATE, "Frame rate", settings_number("steady-30", 0) ? "steady 30" : "up to 60");
+    item(VIDEO, SMOOTH_MAP, "Smooth map (test)", settings_number("smooth-map", 0) ? "on" : "off");
+    item(VIDEO, SQUEEZED, "Compressed pictures", squeezed_set() ? "on" : "off");
     item(VIDEO, SIZE, "The game's buttons", g_sizes[size_chosen()]);
     item(VIDEO, FPS, "Frame counter", settings_number("show-fps", 0) ? "on" : "off");
     if (!g_before) item(VIDEO, TEST, "Speed test", *tour_result() ? tour_result() : "a minute");
@@ -229,10 +242,11 @@ static void remember_start(void) {
     if (known) return;
     known = true;
     g_began.sharp = sharp_set();
+    g_began.squeezed = squeezed_set();
     g_began.event = events_chosen();
 }
 void pause_town_opens(void) { remember_start(); g_began.event = events_chosen(); }
-bool pause_starts_anew(void) { remember_start(); return sharp_set() != g_began.sharp || language_now() != language_started(); }
+bool pause_starts_anew(void) { remember_start(); return picture_changed() || language_now() != language_started(); }
 
 static void open(bool before) {
     memset(g_view, 0, sizeof g_view);
@@ -241,12 +255,26 @@ static void open(bool before) {
     g_page = MAIN;
     g_donuts = 0;
     g_waits = false;
-    g_no_language = false;
+    g_no_language = g_no_missions = false;
     fill();
 }
 void pause_open(void) { open(false); }
+static bool g_asking;                            // the card is all there is
+static void ask(bool alone) { g_asking = alone; g_page = FIX_PAGE; fixmenu_open(alone); }
+void pause_open_asking(void) { open(false); ask(true); }
+void pause_owner(void) {
+#ifdef OWNER_BUILD
+    if (settings_number("missions-menu", -1) < 0) settings_set_number("missions-menu", 1);
+#endif
+    if (settings_number("missions-menu", 0)) LOGI("menu", "Cheats > Missions is switched on (missions-menu=1)");
+}
 void pause_open_before(void) { open(true); }
-const UiView *pause_view(const char *corner) { g_view[g_page].corner = corner; return &g_view[g_page]; }
+const UiView *pause_view(const char *corner) {
+    if (g_page == FIX_PAGE) return fixmenu_view();
+    if (g_page == MISSION_PAGES) { UiView *v = missionmenu_view(); v->corner = corner; return v; }
+    g_view[g_page].corner = corner;
+    return &g_view[g_page];
+}
 
 static void turn(const char *setting, int now) { settings_set_number(setting, !now); }
 
@@ -265,6 +293,9 @@ static PauseAnswer press_item(unsigned in) {
     case ASKS: options_set_asks(!options_asks()); return PAUSE_STAYS;
     case PICTURE: turn("full-picture", sharp_set()); return PAUSE_STAYS;
     case PERFORMANCE: turn("performance", settings_number("performance", 1) != 0); return PAUSE_STAYS;
+    case FRAME_RATE: turn("steady-30", settings_number("steady-30", 0) != 0); return PAUSE_STAYS;
+    case SMOOTH_MAP: turn("smooth-map", settings_number("smooth-map", 0) != 0); return PAUSE_STAYS;
+    case SQUEEZED: turn("squeezed-pictures", squeezed_set()); return PAUSE_STAYS;
     case SIZE: size_choose((size_chosen() + (in & UI_IN_LEFT ? SIZES - 1 : 1)) % SIZES); return PAUSE_STAYS;
     case LOOK: {
         const int look = (look_set() + (in & UI_IN_LEFT ? UI_LOOKS - 1 : 1)) % UI_LOOKS;
@@ -288,6 +319,8 @@ static PauseAnswer press_item(unsigned in) {
         g_page = LOADING_PICTURES;
         g_view[LOADING_PICTURES].at = 0;
         return PAUSE_STAYS;
+    case MISSIONS: if (missionmenu_open()) g_page = MISSION_PAGES; else g_no_missions = true; return PAUSE_STAYS;
+    case FIX_MISSIONS: ask(false); return PAUSE_STAYS;
     case WHICH_EVENT: g_page = EVENT; g_view[EVENT].at = events_chosen(); return PAUSE_STAYS;
     case GET_DONUTS: if (donuts_give(DONUTS)) g_donuts += DONUTS; return PAUSE_STAYS;
     case OTHER_TOWN: settings_set_number("ask-town", 1); return PAUSE_RESTARTS;
@@ -310,6 +343,22 @@ static void press_sticks(unsigned in, int at) {
 }
 
 PauseAnswer pause_press(unsigned in, int where) {
+    if (g_page == FIX_PAGE) {
+        if (fixmenu_press(in, where) == FIXMENU_STAYS) return PAUSE_STAYS;
+        if (g_asking) return PAUSE_GOES_ON;      // (its pictures are still needed while it slides away: menu.c)
+        fixmenu_close();
+        g_page = CHEATS;
+        fill();
+        return PAUSE_STAYS;
+    }
+    if (g_page == MISSION_PAGES) {
+        const MissionAnswer a = missionmenu_press(in, where);
+        if (a == MISSIONMENU_STAYS) return PAUSE_STAYS;
+        missionmenu_close();
+        g_page = CHEATS;
+        fill();
+        return a == MISSIONMENU_GOES_ON ? PAUSE_GOES_ON : PAUSE_STAYS;
+    }
     UiView *v = &g_view[g_page];
     if (g_waits) { if (in || where != UI_NOTHING) { g_waits = false; fill(); } return PAUSE_STAYS; }
     if (where <= UI_SLIDER) {                    // a finger on a slider

@@ -1,6 +1,7 @@
 // See player.h. The player itself and the letters come from ui/ui.bin (tools/ui/make_ui.py draws them), the other looks from files of their own
 // (tools/ui/make_looks.py); the list is drawn here.
 #include "player.h"
+#include "card.h"
 #include "../android/bionic.h"
 #include <stdio.h>
 #include <string.h>
@@ -67,7 +68,12 @@ bool player_look(int look) {
     return !look;                                // (without its signs the first one is still a menu)
 }
 static bool is_flow(const UiView *v) { return g->flow && v->n && v->row[0].icon; }
-bool player_sideways(const UiView *v) { return is_flow(v); }
+bool player_sideways(const UiView *v) { return v->card || is_flow(v); }
+void player_card(bool there) {
+    char path[120];
+    snprintf(path, sizeof path, "%scard.bin", g_folder);
+    draw_card(there ? path : NULL);
+}
 bool player_moves(void) { return g_flows; }
 
 static Canvas g_to;
@@ -89,7 +95,7 @@ static void sign(const char *size, int icon, int x, int y) {                 // 
     s.pixels += (icon - 1) * s.w * s.h;
     draw_picture(&g_to, &s, x - s.w / 2, y - s.h / 2);
 }
-static int icon_of(const UiView *v) { const int k = v->n ? v->row[v->at].icon : 0; return k ? k : v->icon ? v->icon : UI_TOWN; }
+static int icon_of(const UiView *v) { const int k = v->n ? v->row[v->at - v->from].icon : 0; return k ? k : v->icon ? v->icon : UI_TOWN; }
 static int icon_in_dock(const UiView *v) { return v->main ? icon_of(v) : v->icon; }
 
 // ---- where things are --------------------------------------------------------------------------------------------------------
@@ -145,21 +151,24 @@ static void list(const UiView *v) {
     }
     const int first = first_shown(v), h = row_h(), bar = v->n > g->shown ? 12 : 0;
     int y = s.y + g->head;
-    const bool signs = g->tile && (v->row[0].icon || (g_tiles && v->row[0].game_icon));
-    for (int i = first; i < v->n && i < first + g->shown; i++, y += h) {
-        const bool on = i == v->at;
-        if (g->window && i % 2) box(s.x, y, s.w, h, 0, g->stripe, g->stripe);
+    bool signs = g->tile && (v->row[0].icon || (g_tiles && v->row[0].game_icon));
+    for (int k = first; k < v->n && k < first + g->shown; k++) if (v->row[k - v->from].picture) signs = true;                  // (faces: in all looks)
+    const int sign_w = g->tile ? tile_w() : UI_TILE_W;
+    for (int k = first; k < v->n && k < first + g->shown; k++, y += h) {
+        const int i = k - v->from;
+        const bool on = k == v->at;
+        if (g->window && k % 2) box(s.x, y, s.w, h, 0, g->stripe, g->stripe);
         if (on) box(s.x + g->pick_in, y, s.w - 2 * g->pick_in - bar, h, g->pick_r, g->pick_top, g->pick_end);
         else if (!g->window) box(s.x + 12, y + h - 1, s.w - 24 - bar, 1, 0, g->line, g->line);
         if (on && g->window) { box(s.x, y, s.w - bar, 3, 0, INK, INK); box(s.x, y + h - 3, s.w - bar, 3, 0, INK, INK); }
-        const int right = s.x + s.w - bar - 30, left = s.x + 16 + (signs ? tile_w() + 8 : 0), most = s.w - 130 - (left - s.x - 16);
+        const int right = s.x + s.w - bar - 30, left = s.x + 16 + (signs ? sign_w + 8 : 0), most = s.w - 130 - (left - s.x - 16);
         int wide = draw_width(SMALL_TEXT, v->row[i].value);
         if (wide > most) wide = most;
         const int rest = right - 12 - left - draw_width(BIG_TEXT, v->row[i].text) - 6;                   // (the panel beside a window shows it whole)
         if (g->window && wide > rest) wide = rest < 60 ? 0 : rest;
-        const uint32_t *own = signs ? tile_of(v->row[i].game_icon ? v->row[i].game_icon : v->row[i].icon) : NULL;
+        const uint32_t *own = signs && v->row[i].picture ? v->row[i].picture : signs ? tile_of(v->row[i].game_icon ? v->row[i].game_icon : v->row[i].icon) : NULL;
         if (own) draw_picture(&g_to, &(Sprite){ own, UI_TILE_W, UI_TILE_H }, s.x + 12, y + (h - UI_TILE_H) / 2);
-        else if (signs) sign("tile", v->row[i].icon, s.x + 14 + tile_w() / 2, y + h / 2);
+        else if (signs && g->tile) sign("tile", v->row[i].icon, s.x + 14 + tile_w() / 2, y + h / 2);
         if (v->row[i].slider) { slider(slider_x(right), y + h / 2, v->row[i].slider - 1, steps_of(v, i), on); wide = SLIDER_VALUE; text(SMALL_TEXT, right - draw_width(SMALL_TEXT, v->row[i].value), y, h, v->row[i].value, on ? (g->window ? INK : WHITE) : g->soft, wide); wide += SLIDER + 6; }
         else if (wide) text(SMALL_TEXT, right - wide, y, h, v->row[i].value, on ? (g->window ? INK : WHITE) : g->soft, wide);
         if (on && g->window) outlined(BIG_TEXT, left, y, h, v->row[i].text, right - wide - 12 - left);
@@ -167,7 +176,7 @@ static void list(const UiView *v) {
         text(BIG_TEXT, right + 10 - g->pick_in, y, h, ">", on ? WHITE : g->line, 40);
     }
     if (bar) {                                   // where in the list this is
-        const int all = h * g->shown - 8, part = all * g->shown / v->n;
+        const int all = h * g->shown - 8, part = all * g->shown / v->n < 14 ? 14 : all * g->shown / v->n;
         box(s.x + s.w - 10, s.y + g->head + 4, 6, all, 3, g->line, g->line);
         box(s.x + s.w - 10, s.y + g->head + 4 + (all - part) * first / (v->n - g->shown), 6, part, 3, g->pick_end, g->pick_end);
     }
@@ -194,8 +203,8 @@ static void covers(const UiView *v) {
         draw_tilted(&g_to, &one, x, y, w, left, right, s.x, s.x + s.w, end, true);
         draw_tilted(&g_to, &one, x, y, w, left, right, s.x, s.x + s.w, end, false);
     }
-    middle(BIG_TEXT, (Area){ s.x, s.y + 270, s.w, 34 }, v->row[v->at].text, WHITE, s.w - 40);
-    middle(SMALL_TEXT, (Area){ s.x, s.y + 302, s.w, 24 }, v->row[v->at].value, g->soft, s.w - 40);
+    middle(BIG_TEXT, (Area){ s.x, s.y + 270, s.w, 34 }, v->row[v->at - v->from].text, WHITE, s.w - 40);
+    middle(SMALL_TEXT, (Area){ s.x, s.y + 302, s.w, 24 }, v->row[v->at - v->from].value, g->soft, s.w - 40);
 }
 
 // ---- something that takes time -------------------------------------------------------------------------------------------------------
@@ -224,11 +233,11 @@ static void window(const UiView *v) {
     const Area a = { 566, 0, 240, 0 };
     if (v->n) {
         sign("large", icon_of(v), a.x + a.w / 2, 174);
-        const char *name = v->row[v->at].text;
+        const char *name = v->row[v->at - v->from].text;
         int w = draw_width(BIG_TEXT, name);
         if (w > a.w - 8) w = a.w - 8;
         outlined(BIG_TEXT, a.x + (a.w - w) / 2, 256, 34, name, w);
-        middle(SMALL_TEXT, (Area){ a.x, 292, a.w, 24 }, v->row[v->at].value, INK, a.w);
+        middle(SMALL_TEXT, (Area){ a.x, 292, a.w, 24 }, v->row[v->at - v->from].value, INK, a.w);
         box(CHOOSE.x, CHOOSE.y, CHOOSE.w, CHOOSE.h, 19, INK, INK);
         box(CHOOSE.x + 3, CHOOSE.y + 3, CHOOSE.w - 6, CHOOSE.h - 6, 16, RGB(140, 206, 255), RGB(80, 168, 246));
         middle(SMALL_TEXT, CHOOSE, UI_CROSS "  Choose", INK, CHOOSE.w);
@@ -248,6 +257,7 @@ static void draw_on(uint32_t *picture, int height, const UiView *v, int lower) {
     g_flows = false;
     if (!player.pixels || lower >= UI_H) return;
     g_to = (Canvas){ picture, UI_W, UI_W, height, lower };
+    if (v->card) { card_draw(&g_to, v); return; }
     draw_picture(&g_to, &player, g->x, g->y);
     const Sprite cable = { player.pixels, player.w, 1 };
     if (!g->window) for (int y = -lower; y < 0; y++) draw_picture(&g_to, &cable, g->x, y);       // (above it there is more of the cable)
@@ -297,7 +307,7 @@ void player_layer(uint32_t *layer, uint32_t *spare, const UiView *v) {
     memset(spare, 0xff, UI_W * UI_LAYER_H * 4);
     draw_on(layer, UI_LAYER_H, v, 0);
     draw_on(spare, UI_LAYER_H, v, 0);
-    g_cable = !g->window;
+    g_cable = !g->window && !v->card;
     for (int y = 0; y < UI_LAYER_H; y++) {
         uint32_t *row = layer + y * UI_W;
         const uint32_t *white = spare + y * UI_W;
@@ -335,6 +345,7 @@ void player_slide(uint32_t *out, const uint32_t *back, const uint32_t *layer, in
 
 static bool is_in(Area a, int x, int y) { return x >= a.x && y >= a.y && x < a.x + a.w && y < a.y + a.h; }
 int player_touched(const UiView *v, int x, int y) {
+    if (v->card) return card_touched(v, x, y);
     const int kx = x - g->knob_x, ky = y - g->knob_y, r = g->knob_r;
     if (r && kx * kx + ky * ky < (r + 12) * (r + 12)) {
         const int inner = r * 2 / 5;
@@ -353,8 +364,8 @@ int player_touched(const UiView *v, int x, int y) {
     if (is_flow(v)) { const int d = x - s.x - s.w / 2; return d < -90 ? UI_UP : d > 90 ? UI_DOWN : UI_OK; }
     const int k = (y - s.y - g->head) / row_h(), row = first_shown(v) + k;
     if (k >= g->shown || row >= v->n) return UI_NOTHING;
-    const int left = slider_x(s.x + s.w - (v->n > g->shown ? 12 : 0) - 30), steps = steps_of(v, row), way = x - left + SLIDER / steps / 2;
-    if (!v->row[row].slider || x < left - 14 || x > left + SLIDER + 14) return row;
+    const int left = slider_x(s.x + s.w - (v->n > g->shown ? 12 : 0) - 30), steps = steps_of(v, row - v->from), way = x - left + SLIDER / steps / 2;
+    if (!v->row[row - v->from].slider || x < left - 14 || x > left + SLIDER + 14) return row;
     const int step = way < 0 ? 0 : way * steps / SLIDER;
     return UI_SLIDER - UI_SLIDER_ROW * row - (step > steps ? steps : step);
 }

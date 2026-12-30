@@ -1,6 +1,7 @@
 // The album (src/content/album.c): what goes in comes out, also after another start, one that was cut off, and with a file that is damaged.
 //   test_album first|kept|cut|damaged|other      (one after the other, in the same data folder)
 #include "../src/content/album.h"
+#include "../src/android/spare.h"
 #include "../src/content/pack.h"
 #include "../src/android/spare.h"
 #include "../src/platform/platform.h"
@@ -18,6 +19,30 @@ static uint32_t size_of(int i) { return 3000 + (uint32_t)i * 7919u % 50000; }
 static void make(int i) {                        // half of it can be packed, half can't
     uint32_t x = (uint32_t)i * 2654435761u + 1;
     for (uint32_t k = 0; k < size_of(i); k++) { x = x * 1664525 + 1013904223; g_plain[k] = k % 200 < 100 ? (uint8_t)(x >> 24) : (uint8_t)i; }
+}
+// Memory has run short beside the heap, but the heap itself has a lot free: then there may be more than the fewest pages. And they go when the heap needs it
+static void test_heap_room(void) {
+    enum { BLOCKS = 600, SIZE = 100 << 10 };
+    static void *block[BLOCKS], *last;
+    spare_runs_short();
+    album_rest(true);
+    album_rest(false);
+    for (int page = 0; page < 60; page++) album_fetch(page);
+    CHECK(album_count().room == 24);
+    for (int i = 0; i < BLOCKS; i++) memset(block[i] = malloc(SIZE), 1, SIZE);
+    last = malloc(1000);
+    for (int i = 0; i < BLOCKS; i++) free(block[i]);
+    plat_sleep_ms(2100);                         // (it is asked every two seconds)
+    int n = 0;
+    for (int page = 0; page < 60; page++) n += album_fetch(page);
+    printf("%d pages there are, room for %d\n", n, album_count().room);
+    CHECK(album_count().room > 24 || n <= 24);
+    for (int i = 0; i < BLOCKS; i++) memset(block[i] = malloc(SIZE), 1, SIZE);
+    plat_sleep_ms(2100);
+    album_room();
+    CHECK(album_count().room == 24);
+    for (int i = 0; i < BLOCKS; i++) free(block[i]);
+    free(last);
 }
 static uint64_t name_of(int i) { char a[20]; snprintf(a, sizeof a, "picture%d", i); return album_name(a, ".rgb"); }
 static bool put(int i) {
@@ -70,6 +95,7 @@ int main(int argc, char **argv) {
         CHECK(!album_fetch(ALBUM_PAGES - 1) && !album_fetch(-1));
         CHECK(album_fetch(0) && album_has(0));
         CHECK(!more || album_count().room > 24);
+        if (more) test_heap_room();
         album_rest(true);                        // (with a page that is being filled its 24 stay, or that would be lost)
         CHECK(album_count().room == (more ? 24 : 0));
         CHECK(more || (!album_has(0) && !album_read(album_find(name_of(3)), g_out)));

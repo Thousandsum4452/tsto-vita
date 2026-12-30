@@ -6,6 +6,7 @@
 //
 // Here a map's marks are looked for once, by a loop that does nothing else, and kept until somebody sets or takes away a mark. A map without any isn't drawn.
 #include "squares.h"
+#include "roads.h"
 #include "still.h"
 #include "../android/bionic.h"
 #include "../core/log.h"
@@ -151,7 +152,13 @@ static void SFP draw(void *tool, const Map *map, void *what, float inset) {
     g_draw(tool, map, what, inset);
     g_loop.map = NULL;
 }
+// The town's own maps, of its roads and pads: there these bits say what lies on a square, and the road tool sets them itself, without a word to anybody here. So nothing is taken
+// for known. (Up to 0.5.4 test 2 it was, for up to 120 frames: pads that were laid quickly weren't to be seen until the tool was opened again.)
+static void look_again(const Map *map) {
+    if (roads_is_towns(map)) for (int i = 0; i < MAPS; i++) if (g_marks[i].map == map) g_marks[i].map = NULL;
+}
 static void join(Map *map) {                     // finds out which marks have a neighbour, so that there is no line between them
+    look_again(map);
     const Marks *m = marks_of(map);
     if (m && !m->n) return;
     only_marks(map, m);
@@ -161,7 +168,9 @@ static void join(Map *map) {                     // finds out which marks have a
 // What a map's ground looks like: a layer of tiles (tiles.c). While selecting it is made anew for the maps with marks in every frame, and for the town's own maps, with thousands
 // of roads, whenever anything was picked up or put down, though it hardly ever changes. false: the map is what it was when this layer was made last
 typedef struct { uint32_t functions; const Map *map; const uintptr_t *shape; uintptr_t a[3], picture; } Ground;
-typedef struct { const Ground *of; uintptr_t was[5]; uint32_t sum; } Made;
+// `functions` counts as well: the game makes a new layer twice, first as a road and then as what it is, a river for example, whose edges are round. (Up to 0.5.2 the second time was
+// taken for the same: after each start a path of plain dirt had the plank edge of the dirt road, until something was laid.)
+typedef struct { const Ground *of; uintptr_t was[6]; uint32_t sum; } Made;
 static Made g_made[MAPS];
 static bool g_here;                              // everything is in place
 static uint32_t sum_of(const Map *map) {
@@ -180,7 +189,7 @@ static uint32_t sum_of(const Map *map) {
     return sum;
 }
 static void as_it_is(Made *m, const Ground *g) {
-    const uintptr_t now[5] = { (uintptr_t)g->shape, g->shape ? g->shape[1] : 0, g->shape ? g->shape[2] : 0, g->picture, (uintptr_t)g->map->blocks };
+    const uintptr_t now[6] = { g->functions, (uintptr_t)g->shape, g->shape ? g->shape[1] : 0, g->shape ? g->shape[2] : 0, g->picture, (uintptr_t)g->map->blocks };
     m->of = g;
     memcpy(m->was, now, sizeof now);
 }
@@ -188,6 +197,7 @@ static Made g_making;
 bool squares_begin(const void *layer) {
     const Ground *g = layer;
     if (!g_here) return true;
+    look_again(g->map);
     const Marks *m = marks_of(g->map);
     as_it_is(&g_making, g);
     g_making.sum = m && !m->n ? 0 : sum_of(g->map);
@@ -204,6 +214,7 @@ void squares_end(const void *layer) {
     if (i == MAPS) i = (int)(next++ % MAPS);
     as_it_is(&g_made[i], layer);
     g_made[i].sum = g_making.sum;
+    still_not();                                 // (the picture that is kept has the ground as it was)
 }
 
 // ---- who changes marks: these do what the game's do, and count -----------------------------------------------------------------

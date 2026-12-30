@@ -6,6 +6,7 @@
 
 void pace_fast(bool on);                         // START > Performance mode
 bool pace_is_fast(void);
+void pace_steady(bool on);                       // START > Frame rate: never more than 30 a second
 unsigned pace_steps(void);                       // only every so-manieth step of an animation is to be shown
 void pace_apply(const SoModule *scorpio);
 void pace_worked(uint32_t us);                   // what the game took for this frame
@@ -17,3 +18,4 @@ bool pace_only_draws(void);                      // the town had no turn in this
 bool pace_had_turn(void);                        // in this frame, all of it or a part
 bool pace_early(void);                      // somebody has his turn now, ahead of the frame in which the town is drawn anew: whoever asks for a place for a picture has to wait for that (pages.c)
 void pace_can_halve(void);                       // the buildings' turn can be had by itself (faraway.c)
+void pace_split(bool on);                       // the map is shown by a thread of its own (gfx/show.c): the town has its turn in every frame of the game, however long they are

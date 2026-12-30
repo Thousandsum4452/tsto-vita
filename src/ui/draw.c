@@ -9,7 +9,7 @@
 typedef struct { uint16_t at; uint8_t width, step; } Letter;
 typedef struct { int n, height, row; const Letter *letter; const uint8_t *pixels; } Letters;      // 8 bits a pixel, or 32 for the buttons
 typedef struct { uint8_t *data; struct { char name[8]; Sprite sprite; } sprites[8]; int n; } File;
-static File g_main, g_look;                      // ui.bin; the look that is chosen (its pictures only)
+static File g_main, g_look, g_card;              // ui.bin; the look that is chosen, and a card (their pictures only)
 static Letters g_letters[2], g_keys[2];          // [TextSize]
 enum { FIRST_KEY = 0x81 };
 
@@ -62,15 +62,18 @@ bool draw_look(const char *path) {
     forget(&g_look);
     return path && load(&g_look, path) && draw_sprite("tile").pixels;
 }
+void draw_card(const char *path) { forget(&g_card); if (path) load(&g_card, path); }
 void draw_unload(void) {
+    forget(&g_card);
     forget(&g_main);
     forget(&g_look);
     memset(g_letters, 0, sizeof g_letters);
     memset(g_keys, 0, sizeof g_keys);
 }
 Sprite draw_sprite(const char *name) {
-    for (int k = 0; k < 2; k++) {
-        const File *f = k ? &g_look : &g_main;
+    const File *const files[] = { &g_main, &g_look, &g_card };
+    for (int k = 0; k < 3; k++) {
+        const File *f = files[k];
         for (int i = 0; i < f->n; i++) if (!strcmp(f->sprites[i].name, name)) return f->sprites[i].sprite;
     }
     return (Sprite){ 0 };

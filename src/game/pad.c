@@ -26,6 +26,7 @@
 #include "spots.h"
 #include "touch.h"
 #include "tour.h"
+#include "view.h"
 #include "../android/bionic.h"
 #include "../core/log.h"
 #include "../platform/platform.h"
@@ -38,7 +39,7 @@
 #define TOWN_VIEW 0x1a45728u                     // its camera is at 112
 #define WINDOW_STATE 0x1a459f0u                  // at 8: which window is open, -1: none (libscorpio 0x9cc3a8)
 #define WINDOWS 0x1a459f4u                       // all of them by their numbers, from 68 on; at 105 of one: it is open
-enum { MOVING_THINGS = 5, SPEECH_LEFT = 8, SPEECH_RIGHT = 11, STORE = 91, SELECTED = 6, TICKET = 49, SELECTING = 98 };  // eMenu_Decoration, eMenu_DialogueLeft and Right; the inventory is the same window as the store
+enum { MOVING_THINGS = 5, SPEECH_LEFT = 8, SPEECH_NO_FACE, SPEECH_LARGE, SPEECH_RIGHT, STORE = 91, SELECTED = 6, TICKET = 49, SELECTING = 98 };  // eMenu_Decoration, eMenu_DialogueLeft, NoAvatar, LargeAvatar and Right; the inventory is the same window as the store
 // The buttons at the lower right have no names but numbers: this one and the place in the row. The game's HUDHandler has the places
 #define HUD 0x1a53d20u
 enum { ROW = 23153, ROW_MOST = 16, BUILD = 293, MOVE = 295 };               // where in it; 255: isn't there
@@ -73,7 +74,7 @@ static int g_w, g_h;
 static Camera *camera(void) { char *view = OBJECT(TOWN_VIEW); return view ? *(Camera **)(view + 112) : NULL; }
 
 static bool is_open(int window) { const char *all = OBJECT(WINDOWS), *w = all ? *(char **)(all + 68 + 4 * window) : NULL; return w && w[105]; }
-static bool someone_talks(void) { return is_open(SPEECH_LEFT) || is_open(SPEECH_RIGHT); }
+static bool someone_talks(void) { for (int i = SPEECH_LEFT; i <= SPEECH_RIGHT; i++) if (is_open(i)) return true; return false; }
 
 static void stay_awake(void) { char *fingers = OBJECT(FINGERS); if (fingers) *(int *)(void *)(fingers + 60) = CALL(int (*)(void), NOW)(); }
 
@@ -299,7 +300,7 @@ static void tap_button(uint32_t number) { g_wanted.button = number; g_wanted.unt
 static void tap_named(const char *name) { tap_button(spots_number(name)); }
 static bool g_had_cross;                         // the cross was there, and the game has only hidden its buttons since
 static bool g_follow;                            // the map goes along with the building that is held
-static void tap_of_held(const char *name) { tap_named(name); g_wanted.until = plat_ms() + 2000; g_follow = !laying(); }               // its buttons are where it is
+static void tap_of_held(const char *name) { tap_named(name); g_wanted.until = plat_ms() + 2000; g_follow = true; }               // its buttons are where it is
 static bool tap_wanted(void) {
     if (!g_wanted.until) return false;
     if (plat_ms() > g_wanted.until) { g_wanted.until = 0; return false; }
@@ -510,19 +511,40 @@ static int first_in_list(void) {
     return -1;
 }
 
-static void go(int dx, int dy) {                 // the D-pad
-    if (g_pad.place == HOLDING && laying()) {    // (the game itself brings the piece to the middle)
-        LayingCorner c[2];
-        Lie l;
-        float x, y;
-        if (!laying_next(dx, dy, c) || !lie_of_map(&l)) return;
-        on_screen(&l, &(Ground){ (c[0].x + c[1].x) / 2, 0, (c[0].y + c[1].y) / 2 }, &x, &y);
-        if (x < 8 || y < 8 || x > (float)g_w - 8 || y > (float)g_h - 8) return;
-        g_pad.free = false;
-        touch_finger(true, (int)x, (int)y);
-        g_tap = 3;
-        return;
+// The edit mode's row of roads, pavements and water, at the left: Square puts the D-pad in it, Circle takes it out again. One of them taken, the row is still there afterwards, at the same one
+static struct { bool on; int at; uint64_t until; } g_pieces;                 // until: it is still to come, if the row wasn't open
+static int row_of_pieces(int nth) {              // the nth in it, from 0 on; the last one, if there are fewer. -1: there is no row
+    int n = 0, last = -1;
+    for (int i = 0; i < g_n; i++) {
+        const int list = g_spots[i].in_list;
+        if (list < 0 || g_spots[list].x + g_spots[list].w > g_w / 4 || (last >= 0 && g_spots[i].y == g_spots[last].y)) continue;         // (some have two buttons, one over the other)
+        last = i;
+        if (n++ == nth) return i;
     }
+    return last;
+}
+static void pick_piece(int nth) {
+    const int i = row_of_pieces(nth);
+    if (i < 0) return;
+    g_pieces.at = nth;
+    pick(i);
+    g_pad.chosen = true;
+    bring_in_sight();
+}
+static void next_piece(int by) {
+    const int to = g_pieces.at + by;
+    if (to >= 0 && row_of_pieces(to) != row_of_pieces(to - 1)) pick_piece(to);
+}
+static bool inside_a_piece(void) { const int i = row_of_pieces(0); return i >= 0 && g_spots[i].name != spots_number("TileSelectButton"); }             // (the monorail has a row of its own)
+static void to_the_pieces(void) {
+    g_others = g_jump.on = false;
+    g_pieces.on = true;
+    if (row_of_pieces(0) < 0) { tap_named("TileSideBarButton"); g_pieces.until = plat_ms() + 1500; }
+    else pick_piece(g_pieces.at);
+}
+static void out_of_the_pieces(void) { g_pieces.on = false; to_the_middle(); }
+
+static void go(int dx, int dy) {                 // the D-pad
     if (g_pad.place == HOLDING) {
         // The town is seen from a corner: right is one square to the upper right, and so on round
         move_building(dx, dy);
@@ -530,6 +552,7 @@ static void go(int dx, int dy) {                 // the D-pad
         g_follow = true;
         return;
     }
+    if (g_pieces.on) { if (dy) next_piece(dy); return; }
     if (g_pad.place == EDIT && pad_cross_wanted() && !g_others && jump(dx, dy)) return;
     const int to = next_one(dx, dy);
     if (to < 0) return;
@@ -547,7 +570,7 @@ static bool can_scratch(void) {
 static float g_scratched;                        // how far it is: rows, from the top to the bottom and again
 static void scratch(float seconds) {
     enum { ROWS = 9 };
-    static const Area of = { 0.375f, 0.10f, 0.255f, 0.205f };                // its fields, as parts of the screen
+    static const Area of = { 0.265f, 0.17f, 0.465f, 0.36f };                 // its fields, as parts of the screen (size.c has made it twice as big)
     g_scratched += seconds * 5;
     if (g_scratched >= ROWS) g_scratched -= ROWS;
     const int row = (int)g_scratched;
@@ -567,13 +590,14 @@ static PadButton photo_button(void) {
 static void do_use(PadUse u) {
     switch (u) {
     case DO_TAP:
-        if (g_pad.place == HOLDING && !g_pad.free) { tap_of_held("MoveConfirmButton"); break; }
+        if (g_pad.place == HOLDING && !g_pad.free) { if (laying()) laying_put_down(); tap_of_held("MoveConfirmButton"); break; }
         if (g_pad.part) { const Area a = seen_of(&g_spots[g_pad.spot]); g_pad.x = a.x + a.w / 2; g_pad.y = a.y + a.h / 2; }
         touch_finger(true, (int)g_pad.x, (int)g_pad.y);
         g_finger = true;
         break;
     case DO_BACK:
         if (g_pad.place == EDIT && selecting() && way_out_of_selecting()) { tap_button(way_out_of_selecting()->name); break; }
+        if (g_pieces.on) { if (inside_a_piece()) { tap_named("TileSideBarButton"); g_pieces.at = 0; g_pieces.until = plat_ms() + 1500; } else out_of_the_pieces(); break; }
         // In the town itself the game would ask whether to leave it
         if (g_others) { g_others = false; to_the_middle(); break; }
         if (g_collect.part) { collect_none(); to_the_middle(); break; }
@@ -586,13 +610,15 @@ static void do_use(PadUse u) {
     case DO_BUILD: tap_button(in_row(BUILD)); break;
     case DO_MOVE:
         if (g_pad.place == EDIT && selecting()) do_use(DO_BACK);
+        else if (g_pad.place == EDIT && g_pieces.on) out_of_the_pieces();
+        else if (g_pad.place == EDIT && pad_way(WAY_PICK) && named("TileSideBarButton")) to_the_pieces();
         else if (g_pad.place == EDIT) tap_named("DecorExitButton");
         else if (numbered(in_row(BUILD)) || g_had_cross) tap_button(in_row(MOVE));          // (in a friend's town there are only two, and the second goes home)
         break;
     case DO_TASKS:                                  // opens and closes the row of tasks: the first one is picked when it opens
         if ((g_cross && !hud_tasks_open()) || g_pad.place == EDIT) {                             // (the tasks are on the D-pad)
             g_others = !g_others;
-            g_jump.on = false;
+            g_pieces.on = g_jump.on = false;
             collect_none();
             if (g_others) { const int i = next_one(0, 1), k = i >= 0 ? i : next_one(1, 0); if (k >= 0) { pick(k); g_pad.chosen = true; } }
             else to_the_middle();
@@ -633,9 +659,11 @@ static void turn_page(int way) {
 // The building stays in sight while it is moved. The game's bar of buttons is right below it; that of a group is always in the same place
 static void follow(float seconds) {
     const Spot *s = named("MoveConfirmButton");
-    if (!s) return;
-    const Area bar = all_of(s);
-    float x = bar.x + bar.w * 2.5f, y = bar.y;
+    LayingCorner c[2];
+    float x = 0, y = 0;
+    if (laying()) { if (!laying_at(c) || !view_where((c[0].x + c[1].x) / 2, (c[0].y + c[1].y) / 2, &x, &y)) return; }
+    else if (!s) return;
+    else { const Area bar = all_of(s); x = bar.x + bar.w * 2.5f; y = bar.y; }
     if (group_picked()) {
         const Ground *box = (const Ground *)(void *)(OBJECT(GROUP) + 588);
         Lie l;
@@ -768,7 +796,13 @@ void pad_frame(const PadState *all) {
     const float lx = stick_push(WAY_MAP, now->left_x), ly = stick_push(WAY_MAP, now->left_y);
     float rx = stick_push(WAY_POINTER, now->right_x), ry = stick_push(WAY_POINTER, now->right_y);
     const bool used = (now->held & ~(1u << PAD_START | select)) || at_release || lx || ly || rx || ry;
-    if (tour_on()) { if (used || where() != TOWN) tour_stop(); else if (fly(seconds)) { saves_busy(); return; } }
+    laying_new_frame();
+    if (tour_on()) {                             // (only what the line on the screen says ends it: a stick that was touched did, and nobody knew why it stood still)
+        if (pressed & (1u << PAD_CIRCLE | 1u << PAD_START)) tour_stop("a button was pressed");
+        else if (where() != TOWN) tour_stop("a window of the game opened");
+        else if (fly(seconds)) saves_busy();
+        return;
+    }
     if (used) saves_busy();
     if (!g_pad.on && !used && !pad_cross_wanted() && ms - learned < 500) return;
 
@@ -782,8 +816,10 @@ void pad_frame(const PadState *all) {
         g_wanted.until = 0;
         g_others = g_jump.on = false;
         collect_none();
-        g_follow = place == HOLDING && !laying();           // (something bought may be anywhere in the town)
+        g_follow = place == HOLDING;             // (something bought may be anywhere in the town)
         to_the_middle();
+        if (place == TOWN) g_pieces.on = false;
+        if (place == EDIT && g_pieces.on) g_pieces.until = ms + 1500;
     }
     if (place != WINDOW && ms - g_pad.since > 1500 && ms - learned >= 500) { learn_around(); learned = ms; }
     find_the_way_out(ms);
@@ -801,6 +837,12 @@ void pad_frame(const PadState *all) {
     }
 
     // What goes on by itself
+    static bool late;                            // cross, while a tap was still going on
+    if (place == HOLDING && laying()) {
+        int dx, dy;
+        if (direction(now, false, ms, &dx, &dy)) { laying_go(dx, dy); g_pad.free = false; g_follow = true; }
+        late |= g_tap && uses(DO_TAP, pressed);
+    } else late = false;
     if (g_tap) { if (!--g_tap) touch_finger(false, 0, 0); return; }
     if (tap_wanted()) return;
     if (dragging()) return;
@@ -809,6 +851,10 @@ void pad_frame(const PadState *all) {
         if (i >= 0) pick(i); else to_the_middle();
     }
     if (g_pad.part && g_pad.chosen && !g_finger) bring_in_sight();
+    if (g_pieces.on && g_pieces.until && place == EDIT) {
+        if (ms > g_pieces.until) g_pieces.until = 0;
+        if (row_of_pieces(0) >= 0 && !(inside_a_piece() && g_pieces.at == 0 && g_pieces.until)) { g_pieces.until = 0; pick_piece(g_pieces.at); }
+    }
     if (g_into_list) {
         const int i = ms - g_into_list > 170 && place == TOWN ? first_in_list() : -1;
         if (ms - g_into_list > 1200) g_into_list = 0;
@@ -866,9 +912,10 @@ void pad_frame(const PadState *all) {
     if (!edits) g_menu.held = false;
     if (selects || (edits && use_edit_cross(pressed, now->held, ms))) {}
     else if (place == TOWN && pad_cross_wanted() && !g_others && !hud_tasks_open() && !only_one_thing() && !someone_talks() && (g_cross || g_had_cross)) use_cross(pressed, now->held, ms);
-    else if (direction(now, place == WINDOW, ms, &dx, &dy)) go(dx, dy);
+    else if (!(place == HOLDING && laying()) && direction(now, place == WINDOW, ms, &dx, &dy)) go(dx, dy);
     g_had_cross = place == TOWN && (g_cross || g_had_cross) && !only_one_thing();
     if (g_collect.all) { collect_all(); return; }
+    if (late) { late = false; pressed |= 1u << pad_button(DO_TAP); }
     for (int u = 0; u < PAD_USES; u++) {
         if (!uses((PadUse)u, pressed)) continue;
         // The first press after the screen was touched only shows where the pointer is; in a window and when someone talks it counts at once
@@ -895,7 +942,7 @@ bool pad_touch(bool down, int x, int y) {
 }
 
 void pad_rest(void) {
-    g_others = g_jump.on = false;
+    g_others = g_pieces.on = g_jump.on = false;
     collect_none();
     if (!g_pad.on) return;
     touch_finger(false, 0, 0);                   // whatever it was doing
@@ -944,7 +991,8 @@ static void sign_over(PadView *v, PadUse use, const Spot *s) {
 static void signs_of_edit(PadView *v) {
     if (g_pad.place == EDIT) {
         const Spot *leave = selecting() ? way_out_of_selecting() : named("DecorExitButton");
-        if (leave) { const Spot tile = spots_seen(leave); sign_at(v, pad_button(DO_MOVE), (float)(tile.x + tile.w) + 16, (float)tile.y + (float)tile.h / 2); }
+        if (leave) { const Spot tile = spots_seen(leave); sign_at(v, pad_button(DO_BACK), (float)(tile.x + tile.w) + 16, (float)tile.y + (float)tile.h / 2); }
+        if (pad_way(WAY_PICK) && !selecting()) sign_on(v, DO_MOVE, named("TileSideBarButton"));
         const Spot *camera = named("ScreenshotButton");
         if (camera && photo_button() != PAD_NONE) { const Spot tile = spots_seen(camera); sign_at(v, photo_button(), (float)(tile.x + tile.w), (float)tile.y); }
         if (!hud_edits() || pad_button(DO_ZOOM_OUT) == PAD_NONE || !pad_way(WAY_PICK)) return;
@@ -1033,8 +1081,9 @@ PadView pad_view(void) {
         { TOWN, DO_TAP, "Tap", 0 }, { TOWN, -1, "Quick menu", IF_CROSS | NO_OTHERS }, { TOWN, DO_TASKS, "Other buttons", IF_CROSS | NO_OTHERS },
         { TOWN, DO_BUILD, "Build", NO_CROSS }, { TOWN, DO_MOVE, "Move", NO_CROSS }, { TOWN, DO_TASKS, "Tasks", NO_CROSS },
         { TOWN, -1, "Buttons", NO_CROSS }, { TOWN, -1, "Buttons", IF_CROSS | IF_OTHERS }, { TOWN, DO_BACK, "Done", IF_CROSS | IF_OTHERS },
-        { EDIT, DO_TAP, "Pick up", NO_OTHERS }, { EDIT, -1, "Next building", IF_CROSS | NO_OTHERS }, { EDIT, DO_ZOOM_OUT, "+ D-pad: quick menu", IF_CROSS | NO_OTHERS }, { EDIT, DO_TASKS, "Buttons", IF_CROSS | NO_OTHERS },
-        { EDIT, DO_TAP, "Tap", IF_OTHERS }, { EDIT, -1, "Buttons", IF_OTHERS }, { EDIT, DO_MOVE, "Done", 0 }, { EDIT, -1, "Buttons", NO_CROSS },
+        { EDIT, DO_TAP, "Pick up", NO_OTHERS }, { EDIT, -1, "Next building", IF_CROSS | NO_OTHERS }, { EDIT, DO_MOVE, "Roads, pads", NO_OTHERS },
+        { EDIT, DO_ZOOM_OUT, "+ D-pad: menu", IF_CROSS | NO_OTHERS },
+        { EDIT, DO_TAP, "Tap", IF_OTHERS }, { EDIT, -1, "Buttons", IF_OTHERS }, { EDIT, DO_BACK, "Done", 0 }, { EDIT, -1, "Buttons", NO_CROSS },
         { HOLDING, -1, "Move", 0 }, { HOLDING, DO_TURN, "Turn", 0 }, { HOLDING, DO_TAP, "Put down", 0 }, { HOLDING, DO_STORE, "Put away", 0 }, { HOLDING, DO_BACK, "Cancel", 0 } };
     const bool cross = g_pad.place == TOWN ? g_cross || g_had_cross : pad_cross_wanted();
     if (g_pad.place == WINDOW && !someone_talks()) line_of_window(&v);
@@ -1044,6 +1093,14 @@ PadView pad_view(void) {
         v.tips[v.tip_count++] = (PadTip){ PAD_UP, "Move the pointer" };
         v.tips[v.tip_count++] = (PadTip){ pad_button(DO_TAP), "Hold it: draw the area" };
         v.tips[v.tip_count++] = (PadTip){ pad_button(DO_BACK), "Back" };
+    } else if (g_pad.place == HOLDING && laying()) {
+        v.tips[v.tip_count++] = (PadTip){ PAD_UP, laying_draws() ? "Draw it. Hold: faster" : "Move" };
+        v.tips[v.tip_count++] = (PadTip){ pad_button(DO_TAP), laying_draws() ? "Done" : "Start here" };
+        v.tips[v.tip_count++] = (PadTip){ pad_button(DO_BACK), "Cancel" };
+    } else if (g_pad.place == EDIT && g_pieces.on) {
+        v.tips[v.tip_count++] = (PadTip){ PAD_UP, "Choose" };
+        v.tips[v.tip_count++] = (PadTip){ pad_button(DO_TAP), "Take it" };
+        v.tips[v.tip_count++] = (PadTip){ pad_button(DO_BACK), "Back to the buildings" };
     } else if (g_collect.part) {
         v.tips[v.tip_count++] = (PadTip){ pad_button(DO_TAP), "Take it" };
         v.tips[v.tip_count++] = (PadTip){ PAD_UP, "Next.   Hold: all" };
@@ -1051,7 +1108,6 @@ PadView pad_view(void) {
     } else if (g_pad.place == HOLDING || g_others || ms - g_pad.since < TIPS_MS)
         for (size_t i = 0; i < sizeof tips / sizeof *tips; i++) {
             const int o = tips[i].only;
-            if (laying() && (tips[i].use == DO_TURN || tips[i].use == DO_STORE)) continue;
             if (tips[i].use == DO_TURN && group_picked() && !named("MoveFlipButton")) continue;
             if (tips[i].place != g_pad.place || (o & IF_CROSS && !cross) || (o & NO_CROSS && cross) || (o & IF_OTHERS && !g_others) || (o & NO_OTHERS && g_others)) continue;
             if (v.tip_count < (int)(sizeof v.tips / sizeof *v.tips)) v.tips[v.tip_count++] = (PadTip){ tips[i].use < 0 ? PAD_UP : pad_button((PadUse)tips[i].use), tips[i].text };

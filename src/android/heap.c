@@ -119,18 +119,32 @@ static bool room_give(void *p) {
 }
 
 // Is there so much in the C library's heap that a big block can go there, and some is left for all the rest? (It is asked again after every MB: that takes half a millisecond.)
+static size_t left_now(void) {
+#ifdef HEAP_LIMIT
+    const size_t all = (size_t)HEAP_LIMIT << 20;
+    return all > g_used ? all - g_used : 0;
+#elif defined(__GLIBC__)
+    return mallinfo2().fordblks;
+#else
+    return (size_t)mallinfo().fordblks;
+#endif
+}
+size_t heap_left(void) {
+    enum { AGAIN_MS = 2000 };
+    static size_t left;
+    static uint64_t next;
+    const uint64_t now = plat_ms();
+    if (now >= __atomic_load_n(&next, __ATOMIC_RELAXED)) {
+        __atomic_store_n(&next, now + AGAIN_MS, __ATOMIC_RELAXED);
+        __atomic_store_n(&left, left_now(), __ATOMIC_RELAXED);
+    }
+    return __atomic_load_n(&left, __ATOMIC_RELAXED);
+}
 static bool heap_has(size_t n) {
     enum { STAYS = 14 << 20, AGAIN = 1 << 20 };
     static size_t left, since = AGAIN;
     if (__atomic_add_fetch(&since, n, __ATOMIC_RELAXED) > AGAIN) {
-#ifdef HEAP_LIMIT
-        const size_t all = (size_t)HEAP_LIMIT << 20, now = all > g_used ? all - g_used : 0;
-#elif defined(__GLIBC__)
-        const size_t now = mallinfo2().fordblks;
-#else
-        const size_t now = (size_t)mallinfo().fordblks;
-#endif
-        __atomic_store_n(&left, now, __ATOMIC_RELAXED);
+        __atomic_store_n(&left, left_now(), __ATOMIC_RELAXED);
         __atomic_store_n(&since, n, __ATOMIC_RELAXED);
     }
     return __atomic_load_n(&left, __ATOMIC_RELAXED) > __atomic_load_n(&since, __ATOMIC_RELAXED) + STAYS;

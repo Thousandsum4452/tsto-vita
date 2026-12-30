@@ -35,7 +35,7 @@ GL(void, EnableVertexAttribArray, unsigned); GL(void, DrawElements, unsigned, in
 GL(void, Clear, unsigned); GL(void, GenTextures, int, unsigned *); GL(void, BindTexture, unsigned, unsigned); GL(void, TexParameterf, unsigned, unsigned, float);
 GL(void, TexImage2D, unsigned, int, int, int, int, int, unsigned, unsigned, const void *); GL(void, GetIntegerv, unsigned, int *);
 GL(void, TexSubImage2D, unsigned, int, int, int, int, int, unsigned, unsigned, const void *); GL(void, DisableVertexAttribArray, unsigned);
-GL(void, BlendFunc, unsigned, unsigned); GL(void, Enable, unsigned); GL(void, Disable, unsigned); GL(void, GenBuffers, int, unsigned *); GL(void, BindBuffer, unsigned, unsigned); GL(void, BufferData, unsigned, int, const void *, unsigned);
+GL(void, ActiveTexture, unsigned); GL(void, BlendFunc, unsigned, unsigned); GL(void, Enable, unsigned); GL(void, Disable, unsigned); GL(void, GenBuffers, int, unsigned *); GL(void, BindBuffer, unsigned, unsigned); GL(void, BufferData, unsigned, int, const void *, unsigned);
 
 static void find_functions(void) {
 #define FIND(name) do { *(void **)&name = sym_lookup("gl" #name); if (!name) { printf("FAIL: the game has no gl" #name "\n"); exit(1); } } while (0)
@@ -43,7 +43,7 @@ static void find_functions(void) {
     FIND(BindAttribLocation); FIND(LinkProgram); FIND(GetProgramiv); FIND(GetUniformLocation); FIND(UseProgram); FIND(UniformMatrix4fv);
     FIND(Uniform4fv); FIND(Uniform1f); FIND(Uniform1i); FIND(VertexAttribPointer); FIND(EnableVertexAttribArray); FIND(DrawElements);
     FIND(ClearColor); FIND(Clear); FIND(GenTextures); FIND(BindTexture); FIND(TexParameterf); FIND(TexImage2D); FIND(GetIntegerv);
-    FIND(BlendFunc); FIND(Enable); FIND(Disable); FIND(TexSubImage2D); FIND(DisableVertexAttribArray); FIND(GenBuffers); FIND(BindBuffer); FIND(BufferData);
+    FIND(ActiveTexture); FIND(BlendFunc); FIND(Enable); FIND(Disable); FIND(TexSubImage2D); FIND(DisableVertexAttribArray); FIND(GenBuffers); FIND(BindBuffer); FIND(BufferData);
 }
 
 // The game's two files are EA's, so they are not here. shaders.c takes an empty text for them too: a file the game
@@ -158,6 +158,7 @@ static bool there(const char *path) { FILE *f = fopen(path, "rb"); if (f) fclose
 // A full screen as the town has it: hundreds of pictures from a few pages, one over the other, some outside the screen. Drawn as the game draws them
 // they are joined (batch.c); as strips they can't be. Both have to look the same, also when the buffer for what is joined begins from the start again
 enum { MANY = 900 };
+static int g_break;                              // here a picture for a third place is asked for, which can't be written down
 static struct { bool keep; float size, x, y; } g_seen = { false, 1, 0, 0 };         // keep: to be shown again; from where it is looked at
 static void many(unsigned p, const unsigned pages[3], unsigned seed, bool joined) {
     static const uint16_t order[6] = { 0, 1, 2, 2, 1, 3 }, strip[4] = { 0, 1, 2, 3 };
@@ -175,6 +176,7 @@ static void many(unsigned p, const unsigned pages[3], unsigned seed, bool joined
         const float x = RANDOM(1200) - 120, y = RANDOM(700) - 80, w = 8 + RANDOM(60), h = 8 + RANDOM(60), way = RANDOM(1) < 0.5f ? -1 : 1;
         const float s = g_seen.size, place[16] = { s * way * 2 * w / 960, 0, 0, s * (x / 480 - 1) + g_seen.x, 0, s * -2 * h / 544, 0, s * (1 - y / 272) + g_seen.y, 0, 0, 1, 0, 0, 0, 0, 1 };
         const float colour[4] = { 1, RANDOM(1) < 0.1f ? 0.5f : 1, 1, 1 };
+        if (g_break && i == g_break) { ActiveTexture(0x84C2); BindTexture(0x0DE1, pages[0]); ActiveTexture(0x84C0); }
         Vertex v[4];
         for (int k = 0; k < 4; k++) v[k] = (Vertex){ (float)(k & 1), (float)(k >> 1), 0, (float)(k & 1), (float)(k >> 1), { 255, 255, 255, 255 } };
         BindTexture(0x0DE1, pages[(int)RANDOM(3)]);
@@ -188,6 +190,25 @@ static void many(unsigned p, const unsigned pages[3], unsigned seed, bool joined
     Disable(0x0BE2);
 }
 static void test_again(unsigned p, const unsigned pages[3], const char *path);
+static void test_written(unsigned p, const char *path);
+static unsigned g_pages[3];
+// A square of 100 from (x, y) on. Each of the game's things has corners of its own
+static void piece(unsigned p, unsigned picture, float x, float y, const float colour[4], int which) {
+    static const uint16_t order[6] = { 0, 1, 2, 2, 1, 3 };
+    static Vertex v[3][4];
+    for (int k = 0; k < 4; k++) v[which][k] = (Vertex){ (float)(k & 1), (float)(k >> 1), 0, (float)(k & 1), (float)(k >> 1), { 255, 255, 255, 255 } };
+    const float place[16] = { 200 / 960.0f, 0, 0, x / 480 - 1, 0, -200 / 544.0f, 0, 1 - y / 272, 0, 0, 1, 0, 0, 0, 0, 1 };
+    UseProgram(p);
+    Uniform1i(GetUniformLocation(p, "diffuseTexture"), 0);
+    BindTexture(0x0DE1, picture);
+    UniformMatrix4fv(GetUniformLocation(p, "matWorldViewProj"), 1, 0, place);
+    Uniform4fv(GetUniformLocation(p, "diffuseColour"), 1, colour);
+    VertexAttribPointer(1, 3, 0x1406, 0, sizeof(Vertex), &v[which][0].x);
+    VertexAttribPointer(2, 2, 0x1406, 0, sizeof(Vertex), &v[which][0].u);
+    for (unsigned i = 1; i <= 2; i++) EnableVertexAttribArray(i);
+    DisableVertexAttribArray(3);
+    DrawElements(4, 6, 0x1403, order);
+}
 static void test_many(unsigned p, const char *path) {
     static uint8_t first[sizeof g_picture];
     unsigned pages[3];
@@ -203,13 +224,13 @@ static void test_many(unsigned p, const char *path) {
     batch_count();
     for (unsigned frame = 0; frame < 32; frame++) {                          // (the buffer is full after 14)
         const bool look = frame % 3 == 0;
-        if (look) gpu_want_picture(path);
+        if (look) gpu_take_this_frame(path);
         many(p, pages, frame + 1, true);
         bench_gl_frame();
         if (!look) continue;
         take_picture();
         memcpy(first, g_picture, sizeof first);
-        gpu_want_picture(path);
+        gpu_take_this_frame(path);
         many(p, pages, frame + 1, false);
         bench_gl_frame();
         take_picture();
@@ -222,6 +243,8 @@ static void test_many(unsigned p, const char *path) {
     CHECK(c.left_out > 32 * MANY / 20 && c.joined + c.left_out == 32 * MANY && c.calls * 2 < c.joined && !c.too_many);
     printf("%u drawings: %u joined in %u calls, %u outside\n", c.drawings, c.joined, c.calls, c.left_out);
     test_again(p, pages, path);
+    memcpy(g_pages, pages, sizeof g_pages);
+    test_written(p, path);
 }
 
 // What was kept is shown again, from somewhere else, several frames long: the same picture as when all of it is drawn anew
@@ -237,7 +260,7 @@ static void test_again(unsigned p, const unsigned pages[3], const char *path) {
         CHECK(batch_is_kept() && !batch_why_not_kept());
         for (int again = 0; again < 3; again++) {
             const bool look = again == 2 && frame % 5 == 0;
-            if (look) gpu_want_picture(path);
+            if (look) gpu_take_this_frame(path);
             ClearColor(0, 0, 1, 1);
             Clear(0x4100);
             const float to[16] = { f[0], 0, 0, f[1], 0, f[0], 0, f[2], 0, 0, 1, 0, 0, 0, 0, 1 };
@@ -247,7 +270,7 @@ static void test_again(unsigned p, const unsigned pages[3], const char *path) {
             take_picture();
             memcpy(first, g_picture, sizeof first);
             g_seen.keep = false; g_seen.size = f[0]; g_seen.x = f[1]; g_seen.y = f[2];
-            gpu_want_picture(path);
+            gpu_take_this_frame(path);
             many(p, pages, frame + 1, true);
             bench_gl_frame();
             take_picture();
@@ -341,6 +364,107 @@ static void test_refill(unsigned p, const float *colour) {
     bench_gl_frame();
 }
 
+// A frame that is written down and shown by another thread (gfx/show.c) looks the same as one that is drawn at once
+static void show_written(const float to[16]) {
+    CHECK(batch_written());
+    batch_hand_over();
+    batch_lock();
+    CHECK(batch_show(to));
+    vglSwapBuffers(GL_FALSE);
+    batch_unlock();
+}
+static int others_than(const uint8_t *first) {
+    int others = 0;
+    for (size_t i = 0; i < sizeof g_picture; i++) others += abs(first[i] - g_picture[i]) > 2;
+    return others;
+}
+static void test_written(unsigned p, const char *path) {
+    static const float as_it_is[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+    static uint8_t first[sizeof g_picture];
+    void (*Scissor)(int, int, int, int) = (void (*)(int, int, int, int))sym_lookup("glScissor");
+    void (*DeleteTextures)(int, const unsigned *) = (void (*)(int, const unsigned *))sym_lookup("glDeleteTextures");
+    static uint16_t pixels[16 * 16];
+    for (unsigned frame = 0; frame < 24; frame++) {
+        const bool strips = frame % 4 == 3, cut = frame % 5 == 2, look = frame % 3 != 1;
+        if (look) gpu_take_this_frame(path);                                    // as always
+        if (cut) { Enable(0x0C11); Scissor(100, 50, 600, 300); }
+        many(p, g_pages, frame + 1, !strips);
+        if (cut) Disable(0x0C11);
+        bench_gl_frame();
+        if (look) { take_picture(); memcpy(first, g_picture, sizeof first); }
+        CHECK(batch_split(true) && batch_write());                           // and written down
+        if (cut) { Enable(0x0C11); Scissor(100, 50, 600, 300); }
+        many(p, g_pages, frame + 1, !strips);
+        if (cut) Disable(0x0C11);
+        if (look) gpu_take_this_frame(path);
+        CHECK(batch_is_written() && !batch_why_not_written());
+        show_written(as_it_is);
+        if (look) { take_picture(); const int n = others_than(first); CHECK(!n); if (n) printf("written frame %u: %d numbers are others\n", frame, n); }
+        // Half of it written down, then something that can't be: a picture for a third place
+        if (look) gpu_take_this_frame(path);
+        CHECK(batch_write());
+        if (cut) { Enable(0x0C11); Scissor(100, 50, 600, 300); }
+        g_break = MANY / 3;
+        many(p, g_pages, frame + 1, !strips);
+        g_break = 0;
+        if (cut) Disable(0x0C11);
+        CHECK(!batch_is_written() && batch_why_not_written());
+        CHECK(!batch_written());
+        bench_gl_frame();
+        batch_end_direct();
+        if (look) { take_picture(); const int n = others_than(first); CHECK(!n); if (n) printf("half written frame %u: %d numbers are others\n", frame, n); }
+        CHECK(batch_split(false));
+    }
+    // From somewhere else: the town goes with the map, and so does a sign over a building; a button stays
+    CHECK(batch_split(true));
+    const float far[16] = { 2 / 960.0f, 0, 0, -1, 0, -2 / 544.0f, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1 };
+    for (int i = 0; i < 256; i++) pixels[i] = 0xffff;
+    unsigned white;
+    GenTextures(1, &white);
+    BindTexture(0x0DE1, white);
+    TexImage2D(0x0DE1, 0, 0x1908, 16, 16, 0, 0x1908, 0x8033, pixels);
+    for (int step = 0; step < 4; step++) {
+        const float x = (float)step * 30;                                    // so far the map has gone to the right
+        float at[16];
+        memcpy(at, far, sizeof at);
+        at[3] += 2 * x / 960;
+        CHECK(batch_write());
+        batch_seen_from(at);
+        ClearColor(0, 0, 1, 1);
+        Clear(0x4100);
+        const float red[4] = { 1, 0, 0, 1 }, green[4] = { 0, 1, 0, 1 }, grey[4] = { 0.5f, 0.5f, 0.5f, 1 };
+        batch_keep(true);
+        piece(p, white, 100 + x, 100, red, 0);
+        batch_keep(false);
+        piece(p, white, 130 + x, 60, green, 1);                              // the sign
+        piece(p, white, 700, 400, grey, 2);                                  // the button
+        if (step < 3) { show_written(as_it_is); continue; }
+        gpu_take_this_frame(path);
+        const float back[16] = { 1, 0, 0, -2 * 20 / 960.0f, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };           // 20 pixels to the left of where this frame has it
+        show_written(back);
+        take_picture();
+        CHECK(is_colour(100 + 90 - 20 + 2, 180, 255, 0, 0) && is_colour(100 + 90 - 20 - 2, 180, 0, 0, 255));
+        CHECK(is_colour(130 + 90 - 20 + 2, 70, 0, 255, 0) && is_colour(130 + 90 - 20 - 2, 70, 0, 0, 255));
+        CHECK(is_colour(702, 410, 128, 128, 128) && is_colour(698, 410, 0, 0, 255));
+    }
+    // A picture that the game gives back is still there for the frame that has it
+    CHECK(batch_write());
+    ClearColor(0, 0, 1, 1);
+    Clear(0x4100);
+    piece(p, white, 50, 50, (const float[4]){ 1, 1, 0, 1 }, 0);
+    DeleteTextures(1, &white);
+    show_written(as_it_is);
+    gpu_take_this_frame(path);
+    batch_lock();
+    CHECK(batch_show(as_it_is));
+    vglSwapBuffers(GL_FALSE);
+    batch_unlock();
+    take_picture();
+    CHECK(is_colour(60, 60, 255, 255, 0));
+    CHECK(batch_split(false));
+    bench_gl_frame();
+}
+
 int main(int argc, char **argv) {
     char path[300], kept[300], trial[300];
     snprintf(path, sizeof path, "%s/log.txt", plat_data_dir());
@@ -397,7 +521,7 @@ int main(int argc, char **argv) {
     const float red[4] = { 1, 0, 0, 1 }, half[4] = { 1, 1, 1, 0.5f };
     snprintf(path, sizeof path, "%s/picture.ppm", plat_data_dir());
     for (int frame = 0; frame < 3; frame++) {
-        if (frame == 0) gpu_want_picture(path);
+        if (frame == 0) gpu_take_this_frame(path);
         ClearColor(0, 0, 1, 1);
         Clear(0x4100);
         square(colour, 0, 0, NULL, red, -1);
@@ -420,7 +544,7 @@ int main(int argc, char **argv) {
     // Pieces from all over a buffer of 400 KB, and all of them with one layout
     unsigned buffer = building_buffer();
     unsigned long layouts = g_gpu.layouts;
-    gpu_want_picture(path);
+    gpu_take_this_frame(path);
     for (int frame = 0; frame < 3; frame++) {
         Clear(0x4100);
         const int pieces[] = { 0, 163, 1000, 4999 };          // 0, 13, 80 and 400 KB into it
@@ -448,7 +572,7 @@ int main(int argc, char **argv) {
     square(texture, 0, 0, NULL, red, -1);
     bench_gl_frame();
     unsigned room = bench_gl_video_free();
-    gpu_want_picture(path);
+    gpu_take_this_frame(path);
     for (int frame = 0; frame < 3; frame++) {
         Clear(0x4100);
         square(texture, 0, 0, NULL, red, -1);

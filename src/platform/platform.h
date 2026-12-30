@@ -32,6 +32,7 @@ uint64_t plat_us(void);                   // monotonic microseconds
 int64_t plat_realtime_us(void);           // wall clock, microseconds since 1970 (UTC)
 int32_t plat_utc_offset_s(void);          // the console's time zone (+ daylight saving), seconds east of UTC
 void plat_sleep_ms(unsigned ms);
+void plat_wait_for_screen(void);          // until the screen begins with its next picture (60 a second)
 bool plat_is_bench(void);
 
 // ---- plain files --------------------------------------------------------------------------------------

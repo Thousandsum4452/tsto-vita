@@ -8,6 +8,9 @@
 // BENCH_TAPS="frame:x:y,..." taps on the game's screen; BENCH_RF=1 checks the receiveFile guard (patches.c);
 // BENCH_TOWN="Town 1:20": chooses that town 20 seconds after the start, as the user would on the Vita (menu.c).
 // BENCH_NO_PACKAGES=1 (see main). BENCH_SIZE=720x408: the size the game draws at (the "Buttons" setting; 960x544).
+#include "../src/core/settings.h"
+#include "../src/game/pace.h"
+#include "../src/gfx/show.h"
 #include "../src/android/readfile.h"
 #include "../src/game/gameicons.h"
 #include "../src/content/ready.h"
@@ -100,9 +103,14 @@ static char *read_text(const char *path) {
 #include "../src/gfx/batch.h"
 void batch_keep(bool on) { (void)on; }
 void batch_aside(bool on) { (void)on; }
+void batch_squeezed(bool on) { (void)on; }
+bool gl_squeezes(void) { return false; }
+bool gl_is_squeezed(unsigned texture) { (void)texture; return false; }
 bool batch_is_kept(void) { return false; }
 const char *batch_why_not_kept(void) { return "no graphics"; }
 void batch_show_again(const float to[16]) { (void)to; }
+bool batch_is_written(void) { return false; }
+void batch_seen_from(const float at[16]) { (void)at; }
 #endif
 int bench_width = 960, bench_height = 544;      // the screen the game thinks of (BENCH_SIZE)
 int bench_real_width, bench_real_height;         // and its picture (BENCH_PICTURE); 0: the same
@@ -247,7 +255,8 @@ int main(int argc, char **argv) {
         watch_frame();
         if (!menu_settle()) { printf("the app would start again now\n"); break; }
         if (menu_leads() && game_stage() != GAME_IN_TOWN && !game_goes_on()) { plat_sleep_ms(16); f--; continue; }
-        if (getenv("BENCH_PAUSE") && game_stage() == GAME_IN_TOWN && !menu_leads() && f % 400 == 0) { LOGI("bench", "the START menu says %d", (int)menu_pause()); game_settings("after the menu"); }
+        if (getenv("BENCH_PAUSE") && game_stage() == GAME_IN_TOWN && !menu_leads() && f % 400 == 0) { LOGI("bench", "the START menu says %d", (int)menu_pause(false)); game_settings("after the menu"); }
+        if (menu_asks()) { watch_pause(true); LOGI("bench", "the question about the missions: %d", (int)menu_pause(true)); watch_pause(false); game_settings("after the menu"); }
         if (!menu_leads())
 #endif
         {
@@ -271,9 +280,15 @@ int main(int argc, char **argv) {
         uint64_t begun = plat_us();
         if (f == 1) work_main_thread();
         game_watch_memory();
+#ifdef REAL_GL
+        // As in main_vita.c: "Smooth map" (settings: smooth-map=1; in the middle of a run: "smooth 0|1")
+        const bool smooth = game_stage() == GAME_IN_TOWN && settings_number("smooth-map", 0) != 0 && show_can();
+        if (smooth != show_is_on()) { if (smooth) pace_split(show_starts(false)); else { show_stops(); pace_split(false); } }
+        show_begin_frame();
+#endif
         game_frame();
 #ifdef REAL_GL
-        bench_gl_frame();
+        if (!show_end_frame()) { bench_gl_frame(); show_was_shown(); }
 #endif
         work_frame((uint32_t)(plat_us() - begun));
         if (getenv("COST_OUT") && (control_part() || (plat_us() - begun > 800000 && !getenv("COST_ASKED")))) {     // a mark for bench/cost; COST_ASKED: only by "part"

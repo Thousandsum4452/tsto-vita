@@ -33,6 +33,7 @@ typedef struct {
     int8_t place, colour;         // the texture coordinate with the place in the texture, with the vertex colour; -1: none
     int8_t texture, texture2;     // the texture's number; -1: none
     bool only_alpha, only_alpha2;
+    int16_t full;                 // the uniform that says whether the picture has its colours in full
     int16_t uniform, alpha_test;  // where they are in the uniform buffer, in floats; -1: not used
 } Program;
 _Static_assert(sizeof(Param) == 16 && offsetof(Program, nparams) == 0x24, "the console's layout");
@@ -59,9 +60,11 @@ typedef struct {
 } DrawState;
 
 // ---- draw.c
+extern bool g_gpu_always;                  // every frame is drawn ("always 1")
 extern bool g_gpu_drawing;                 // this frame becomes a picture
 void gpu_draw(const DrawState *s, SceGxmPrimitiveType type, const void *indices, bool index32, unsigned count);
 void gpu_fill(const DrawState *s, const float rgba[4]);
+void gpu_take_this_frame(const char *path);
 void gpu_frame_shown(const void *base, int w, int h, int stride);
 void gpu_want_picture(const char *path);   // of the next whole frame, as a .ppm file
 

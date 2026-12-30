@@ -7,8 +7,13 @@
 #include "../src/server/towns.h"
 #include "../src/game/donuts.h"
 #include "../src/game/events.h"
+#include "../src/game/gameicons.h"
+#include "../src/game/missions.h"
 #include "../src/game/size.h"
+#include "../src/game/game.h"
+#include "../src/ui/card.h"
 #include "../src/ui/chooser.h"
+#include "../src/ui/fixmenu.h"
 #include "../src/ui/overlay.h"
 #include "../src/ui/pause.h"
 #include <stdio.h>
@@ -56,6 +61,41 @@ void tour_start(void) { g_tours++; }
 const char *tour_result(void) { return g_tours ? "30 / 28 / 21 fps" : ""; }
 bool donuts_give(int n) { if (g_in_town) g_given += n; return g_in_town; }
 
+// Missions that aren't in any game: a hundred people, the one with number i has i of them, each with two parts; the first of a person has only one
+enum { WHO = 100 };
+static struct { int person, mission, part, task, n; StartHow how; } g_did;                    // the last thing that was asked for
+static PartLook g_part_look;
+static bool g_missions;
+bool missions_open(void) { return g_missions; }
+void missions_close(void) {}
+int missions_people(void) { return MISSIONS_PEOPLE + WHO; }
+const char *missions_person(int p) { static char t[40]; snprintf(t, sizeof t, "%c\xc3\xa9-%d", 'A' + (p - MISSIONS_PEOPLE) / 10, p); return p < MISSIONS_PEOPLE ? "Group" : t; }
+const char *missions_face(int p) { return p % 2 ? "face" : NULL; }
+bool gameicons_face(const char *name, uint32_t *tile) { if (name) for (int i = 0; i < UI_TILE_W * UI_TILE_H; i++) tile[i] = 0xff00ff00u; return name != NULL; }
+static bool g_no_picture;
+static int g_larges;
+GameIcon gameicons_large(const char *name, int w, int h) {
+    GameIcon p = { g_no_picture || !name ? NULL : malloc((size_t)(w * h) * 4), w, h };
+    for (int i = 0; p.pixels && i < w * h; i++) p.pixels[i] = 0xff123456u;
+    g_larges++;
+    return p;
+}
+int missions_of(int p) { return p; }
+void missions_title(int p, int m, char *out, size_t n) { snprintf(out, n, "Mission %d of %d", m, p); }
+int missions_parts(int p, int m) { (void)p; return m ? 2 : 1; }
+char missions_letter(int p, int i) { return p < 0 ? (i < MISSIONS_PEOPLE ? ' ' : (char)('a' + (i - MISSIONS_PEOPLE) / 10)) : (char)('a' + i / 30); }
+const char *missions_name(int p, int m, int part) { static char t[40]; snprintf(t, sizeof t, "%d.%d.%d", p, m, part); return p < missions_people() && m < p && part < missions_parts(p, m) ? t : NULL; }
+PartState missions_part(int p, int m, int part, char *title, size_t n) { (void)p; (void)m; snprintf(title, n, "Pt. %d", part + 1); return PART_NOT_YET; }
+void missions_look(int p, int m, int part, PartLook *out) { (void)p; (void)m; (void)part; *out = g_part_look; }
+bool missions_start(int p, int m, int part, StartHow how) { g_did.person = p; g_did.mission = m; g_did.part = part; g_did.how = how; g_did.n++; return true; }
+bool missions_finish(int p, int m, int part, int task) { g_did.person = p; g_did.mission = m; g_did.part = part; g_did.task = task; g_did.n++; return true; }
+// Stuck missions, as many as wanted
+static int g_stuck, g_fixes;
+FixChoice missions_fix_choice(void) { return (FixChoice)settings_number("mission-fix", FIX_NOT_ASKED); }
+void missions_fix_choose(FixChoice c) { settings_set_number("mission-fix", c); }
+int missions_stuck(void) { return g_stuck; }
+int missions_fix(void) { const int n = g_stuck; g_stuck = 0; g_fixes++; return n; }
+GameStage game_stage(void) { return GAME_IN_TOWN; }
 static const UiView *pause_now(void) { return pause_view(""); }
 static PauseAnswer pause_do(unsigned in) { return pause_press(in, UI_NOTHING); }
 static bool on_page(const char *row) {
@@ -76,6 +116,7 @@ static bool pause_at(const char *row) {          // goes to that row, on this pa
     }
     return false;
 }
+static const char *value_at(void) { return pause_now()->row[pause_now()->at - pause_now()->from].value; }
 static const char *value(void) { return pause_now()->row[pause_now()->at].value; }
 
 static void test_language(void) {
@@ -116,7 +157,11 @@ static void test_pause(void) {
     CHECK(pause_do(UI_IN_LEFT) == PAUSE_STAYS && pause_do(UI_IN_LEFT) == PAUSE_STAYS && pause_do(UI_IN_LEFT) == PAUSE_STAYS && !strcmp(value(), "big") && SIZES >= 4);
     CHECK(pause_at("Control tips") && !strcmp(value(), "on") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(value(), "off") && pause_do(UI_IN_YES) == PAUSE_STAYS && settings_number("tips", 0));
     CHECK(pause_at("Performance mode") && !strcmp(value(), "on") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(value(), "off") && !settings_number("performance", 1));
+    CHECK(pause_at("Frame rate") && !strcmp(value(), "up to 60") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(value(), "steady 30") && settings_number("steady-30", 0) == 1);
+    CHECK(pause_do(UI_IN_LEFT) == PAUSE_STAYS && !strcmp(value(), "up to 60") && pause_at("Performance mode"));
     CHECK(pause_do(UI_IN_LEFT) == PAUSE_STAYS && settings_number("performance", 0) == 1 && !strstr(pause_now()->hint, "restart"));
+    CHECK(pause_at("Compressed pictures") && !strcmp(value(), "off") && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(value(), "on") && settings_number("squeezed-pictures", 0) == 1);
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && !settings_number("squeezed-pictures", 0));
     CHECK(pause_at("Frame counter") && pause_do(UI_IN_YES) == PAUSE_STAYS && settings_number("show-fps", 0) == 1 && !strcmp(pause_now()->title, "Video") && pause_do(UI_IN_BACK) == PAUSE_STAYS && is_main() && pause_do(UI_IN_BACK) == PAUSE_GOES_ON);
     // an event: it comes with a restart, which is asked for
     pause_open();
@@ -387,6 +432,7 @@ static void test_slide(void) {
         CHECK(player_look(look));
         pause_open();
         const UiView *v = pause_view("12:00   50%");
+        do CHECK(draw(v, 0)); while (player_moves());                         // (the covers may still be on their way from what was picked last)
         player_layer(layer, spare, v);
         for (unsigned n = 0; n < sizeof at / sizeof *at; n++) {
             player_slide(out, g_back, layer, at[n]);
@@ -403,6 +449,114 @@ static void test_slide(void) {
         }
     }
     player_look(0);
+}
+
+static bool there(const char *town) { Town t[40]; const int n = towns_list(t, 40); for (int i = 0; i < n; i++) if (!strcmp(t[i].name, town)) return true; return false; }
+static void test_fix(void) {
+    #define CARD() (pause_now()->card)
+    towns_choose("Town 1");
+    // By itself: it begins on "Fix them", and every way to say no is a no for good, without a change
+    g_stuck = 3;
+    pause_open_asking();
+    CHECK(CARD() && CARD()->head == CARD_OOPS && !CARD()->glad && pause_now()->n == 2 && !pause_now()->at && !strcmp(pause_now()->row[0].text, "Fix them") && strstr(CARD()->count, "3 stuck") && strstr(CARD()->foot, "Cheats"));
+    CHECK(draw(pause_now(), 0) && draw(pause_now(), 200) && draw(pause_now(), -26) && player_sideways(pause_now()));
+    CHECK(pause_do(UI_IN_DOWN) == PAUSE_STAYS && pause_now()->at == 1 && draw(pause_now(), 0) && pause_do(UI_IN_UP) == PAUSE_STAYS && !pause_now()->at);
+    CHECK(pause_do(UI_IN_NEW) == PAUSE_STAYS && pause_do(UI_IN_START) == PAUSE_STAYS && missions_fix_choice() == FIX_NOT_ASKED);
+    CHECK(pause_do(UI_IN_BACK) == PAUSE_GOES_ON && missions_fix_choice() == FIX_OFF && !g_fixes && !there("Town 1 before fix"));
+    fixmenu_close();
+    // From Cheats: "Back" leaves everything as it is
+    pause_open();
+    CHECK(pause_at("Fix missions") && !strcmp(value(), "that are stuck") && pause_do(UI_IN_YES) == PAUSE_STAYS && CARD() && CARD()->head == CARD_FIX && !pause_now()->at);
+    CHECK(pause_do(UI_IN_DOWN) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_STAYS && !CARD() && !strcmp(pause_now()->title, "Cheats") && missions_fix_choice() == FIX_OFF && !g_fixes);
+    // With a finger, on "Fix them": a copy first, then the fix, and it is on from then on
+    const int fx = 440, fy = 412;
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && player_touched(pause_now(), fx, fy) == 0 && player_touched(pause_now(), fx + 290, fy) == 1 && player_touched(pause_now(), 20, 20) == UI_NOTHING);
+    CHECK(pause_press(0, player_touched(pause_now(), fx, fy)) == PAUSE_STAYS && g_fixes == 1 && missions_fix_choice() == FIX_ON && there("Town 1 before fix") && !strcmp(towns_chosen(), "Town 1"));
+    CHECK(CARD()->head == CARD_FIXED && CARD()->glad && pause_now()->n == 1 && strstr(CARD()->big[0], "3 missions") && strstr(CARD()->line[1], "before fix") && draw(pause_now(), 0));
+    CHECK(pause_do(UI_IN_DOWN) == PAUSE_STAYS && CARD() && pause_do(UI_IN_YES) == PAUSE_STAYS && !CARD() && !strcmp(value(), "on"));
+    // Nothing is stuck: no copy
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && strstr(CARD()->count, "None") && pause_do(UI_IN_YES) == PAUSE_STAYS && strstr(CARD()->big[0], "Nothing") && !CARD()->line[1] && !there("Town 1 before fix 2"));
+    CHECK(pause_do(UI_IN_BACK) == PAUSE_STAYS && !CARD());
+    // The one at the left comes out of the game; without him the app's own helper stands there. Read once for each time it opens, and let go again
+    for (int i = 0; i < 2; i++) {
+        g_no_picture = i;
+        const int before = g_larges;
+        fixmenu_open(false);
+        CHECK(g_larges == before + 1 && (fixmenu_view()->card->who.pixels != NULL) == !i && draw(fixmenu_view(), 0));
+        fixmenu_close();
+        CHECK(!fixmenu_view()->card->who.pixels);
+    }
+    g_no_picture = false;
+    settings_set_number("mission-fix", -1);
+}
+static void test_missions(void) {
+    #define ROW() (pause_now()->row[pause_now()->at - pause_now()->from])
+    #define TITLE(t) (!strcmp(pause_now()->title, t))
+    towns_choose("Town 1");
+    // It is hidden, unless the line in the settings is there
+    pause_open();
+    CHECK(!pause_at("Missions"));
+    settings_set_number("missions-menu", 1);
+    pause_open();
+    CHECK(pause_at("Missions") && pause_do(UI_IN_YES) == PAUSE_STAYS && TITLE("Cheats") && !strcmp(value(), "not now"));
+    g_missions = true;
+    pause_open();
+    CHECK(pause_at("Missions") && pause_do(UI_IN_YES) == PAUSE_STAYS && TITLE("Missions") && pause_now()->n == MISSIONS_PEOPLE + WHO && draw(pause_now(), 0));
+    // Through all of it, up and down: every row is the right one, and has its face
+    bool right = true, faces = true;
+    for (int i = 0; i < 2 * pause_now()->n + 3; i++) {
+        const int at = pause_now()->at;
+        char want[40];
+        snprintf(want, sizeof want, "%d", at);
+        right = right && !strcmp(ROW().value, want) && (at < MISSIONS_PEOPLE || (ROW().text[1] == 'e' && ROW().text[2] == '-'));                        // (the accent is gone)
+        faces = faces && (at >= MISSIONS_PEOPLE && at % 2) == (ROW().picture != NULL);
+        if (i % 9 == 0) right = right && draw(pause_now(), 0);
+        pause_do(i < pause_now()->n + 1 ? UI_IN_DOWN : UI_IN_UP);
+    }
+    CHECK(right);
+    CHECK(faces);
+    while (pause_now()->at) pause_do(UI_IN_UP);
+    CHECK(pause_do(UI_IN_RIGHT) == PAUSE_STAYS && pause_now()->at == MISSIONS_PEOPLE && pause_do(UI_IN_RIGHT) == PAUSE_STAYS && pause_now()->at == MISSIONS_PEOPLE + 10);
+    CHECK(pause_do(UI_IN_DOWN) == PAUSE_STAYS && pause_do(UI_IN_LEFT) == PAUSE_STAYS && pause_now()->at == MISSIONS_PEOPLE && pause_do(UI_IN_LEFT) == PAUSE_STAYS && !pause_now()->at);
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && TITLE("Missions") && strstr(pause_now()->hint, "none"));                                              // (nobody has 0 missions to show)
+    for (int i = 0; i < 9; i++) pause_do(UI_IN_RIGHT);
+    CHECK(pause_now()->at == MISSIONS_PEOPLE + 80 && pause_do(UI_IN_YES) == PAUSE_STAYS && pause_now()->n == 84 && !strncmp(pause_now()->title, "Ie-84", 5));
+    // A mission with one part goes there at once, and back past the list of its parts
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && TITLE("Mission 0 of 84") && pause_do(UI_IN_BACK) == PAUSE_STAYS && pause_now()->n == 84 && !pause_now()->at);
+    CHECK(pause_do(UI_IN_DOWN) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_STAYS && TITLE("Mission 1 of 84") && pause_now()->n == 2 && pause_do(UI_IN_DOWN) == PAUSE_STAYS);
+    g_part_look = (PartLook){ .missing = 1, .tasks_left = 2, .n = 3, .line = { { LINE_NEED, LINE_MISSING, 0, "Level 28" }, { LINE_TASK, LINE_MISSING, 0, "One" }, { LINE_TASK, LINE_ANY, 1, "Two" } } };
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && TITLE("Mission 1 of 84, Pt. 2") && pause_now()->n == 6 && draw(pause_now(), 0) && !strcmp(pause_now()->row[3].text, "Needs: Level 28") && !strcmp(pause_now()->row[3].value, "missing"));
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && strstr(pause_now()->hint, "missing") && !g_did.n);
+    // Nothing is touched before there is a copy of the town
+    CHECK(pause_at("Finish all") && pause_do(UI_IN_YES) == PAUSE_STAYS && strstr(pause_now()->hint, "copy") && !g_did.n && !strcmp(towns_chosen(), "Town 1"));
+    CHECK(pause_do(UI_IN_UP) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_STAYS && TITLE("A town for tests") && draw(pause_now(), 0) && pause_do(UI_IN_DOWN) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_STAYS);
+    CHECK(!g_did.n && !towns_is_test() && TITLE("Mission 1 of 84, Pt. 2") && pause_do(UI_IN_YES) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_GOES_ON);
+    CHECK(g_did.n == 1 && g_did.person == 84 && g_did.mission == 1 && g_did.part == 1 && g_did.how == START_ANYWAY && towns_is_test() && !strcmp(towns_chosen(), "Town 1 test"));
+    // The next time it opens where it was, and there is no question any more
+    pause_open();
+    CHECK(!strcmp(pause_now()->title, "Paused: town for tests"));
+    g_part_look.state = PART_RUNS;
+    g_part_look.missing = 0;
+    CHECK(pause_at("Missions") && pause_do(UI_IN_YES) == PAUSE_STAYS && TITLE("Mission 1 of 84, Pt. 2") && pause_now()->at == 2 && !strcmp(value(), "2 left"));
+    #define AGAIN() (pause_open(), pause_at("Missions") && pause_do(UI_IN_YES) == PAUSE_STAYS)
+    snprintf(g_part_look.tap, sizeof g_part_look.tap, "Somebody");
+    CHECK(AGAIN());
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && strstr(pause_now()->hint, "Somebody") && g_did.n == 1);
+    *g_part_look.tap = 0;
+    g_part_look.speaks = true;
+    CHECK(AGAIN());
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && strstr(pause_now()->hint, "talks") && g_did.n == 1);
+    g_part_look.speaks = false;
+    CHECK(AGAIN());
+    CHECK(pause_do(UI_IN_YES) == PAUSE_GOES_ON && g_did.n == 2 && g_did.task == -1);
+    pause_open();
+    CHECK(pause_at("Missions") && pause_do(UI_IN_YES) == PAUSE_STAYS && pause_do(UI_IN_UP) == PAUSE_STAYS && pause_do(UI_IN_UP) == PAUSE_STAYS && pause_do(UI_IN_UP) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_GOES_ON && g_did.task == 1);
+    pause_open();
+    CHECK(pause_at("Missions") && pause_do(UI_IN_YES) == PAUSE_STAYS && pause_do(UI_IN_UP) == PAUSE_STAYS && pause_do(UI_IN_UP) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_GOES_ON && g_did.how == START_FAIR && g_did.n == 4);
+    pause_open();
+    CHECK(pause_at("Missions") && pause_do(UI_IN_YES) == PAUSE_STAYS && pause_do(UI_IN_BACK) == PAUSE_STAYS && pause_now()->n == 2 && pause_now()->at == 1 && pause_do(UI_IN_BACK) == PAUSE_STAYS && pause_now()->at == 1);
+    CHECK(pause_do(UI_IN_BACK) == PAUSE_STAYS && TITLE("Missions") && pause_now()->at == 84 && !strcmp(value_at(), "84") && pause_do(UI_IN_BACK) == PAUSE_STAYS && TITLE("Cheats"));
+    g_missions = false;
 }
 
 int main(void) {
@@ -513,6 +667,8 @@ int main(void) {
     test_overlay();
     test_slide();
     draw_unload();
+    test_fix();
+    test_missions();
     printf("ui tests: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }

@@ -32,6 +32,7 @@ The bench builds the same files for the PC (`bench/build.sh`, `real_gl`).
 | `source/utils/gpu_utils.c` (0.3.4) | memory for a buffer: `vgl_out_of_memory()` is asked before it gives up, as for pictures |
 | `source/draw.c`, `glDrawElements` (0.2.9) | drawing nothing (count 0) is no error |
 | `source/buffers.c`, `vglBufferPointer`, `vglBufferUser`, and `user` in `vbo` (`source/shared.h`) (0.3.8) | where a buffer lies, and one word that belongs to who made it: `src/gfx/batch.c` reads the corners of the game's drawings and keeps a copy of small buffers there |
+| `source/textures.c`, `vglTextureRows`, `vglTextureBlocks` (0.5.3) | where a texture lies and how: for writing pictures into it from another thread, as rows or as DXT5 blocks |
 | `source/utils/mem_utils.c`, `MSPACE_LOCKED` (0.3.9) | a lock around the heaps in the graphics' memory: the game's threads and ours take some for other things as well |
 
 To take a newer vitaGL: replace `source/`, make these changes again, then `GPU=1 bench/run.sh` and

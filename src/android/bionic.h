@@ -25,6 +25,7 @@ void *heap_take(size_t n);
 void *heap_take_spare(size_t n);                 // NULL unless the heap has plenty: for what is only good to have
 void *heap_take_to_keep(size_t n);               // the same for what stays: it leaves the rooms for the saves alone
 void heap_give(void *p);
+size_t heap_left(void);                          // so much is free in the heap itself, as of two seconds ago at most
 bool heap_is_full(void);                         // it was, once: big blocks are lent since then
 typedef struct { unsigned pages_kb, empty_kb, in_use_kb; } HeapPages;
 HeapPages heap_pages(void);                      // the pages of the small blocks: all, those with nothing in them, and what is in use in the others

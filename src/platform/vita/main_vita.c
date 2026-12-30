@@ -32,6 +32,7 @@
 #include "../../game/touch.h"
 #include "../../gfx/batch.h"
 #include "../../gfx/gl_vita.h"
+#include "../../gfx/show.h"
 #include "../../gfx/shaders.h"
 #include "../../jni/java_side.h"
 #include "../../setup/livearea.h"
@@ -57,7 +58,7 @@
 #include <sys/stat.h>
 #include <vitaGL.h>
 
-#define APP_VERSION "0.5.3 (alpha)"
+#define APP_VERSION "0.5.4 (alpha)"
 
 int _newlib_heap_size_user = HEAP_MB << 20;     // (how the memory is shared out: memory.h)
 // The game starts and draws on this thread (30 KB of stack are enough for it on the bench), and the Vita's shader compiler
@@ -296,13 +297,13 @@ static void sound_waits(bool wait) {
     if (d) { if (wait) alcDevicePauseSOFT(d); else alcDeviceResumeSOFT(d); }
 }
 
-static MenuAnswer open_menu(void) {
+static MenuAnswer open_menu(bool asks) {
     pad_rest();
     touch_lift_all();
     glFinish();
     watch_pause(true);
     sound_waits(true);
-    MenuAnswer a = menu_pause();
+    MenuAnswer a = menu_pause(asks);
     sound_waits(false);
     watch_pause(false);
     game_settings("after the menu");
@@ -323,9 +324,10 @@ static MenuAnswer run(void) {
             continue;
         }
         // One frame more before the menu opens: without the pointer and the tips, since that picture stays behind it
-        static bool wanted;
-        if (wanted) { wanted = false; MenuAnswer a = open_menu(); if (a != MENU_GO_ON) return a; }
+        static bool wanted, asks;
+        if (wanted) { const bool only = asks; wanted = asks = false; MenuAnswer a = open_menu(only); if (a != MENU_GO_ON) return a; }
         if (start_pressed() && !menu_is_open()) { wanted = true; pad_rest(); }
+        else if (!wanted && menu_asks()) { wanted = asks = true; pad_rest(); }
         watch_frame();
         uint64_t begun = plat_us();
         const int slept = bionic_notice_sleep();
@@ -344,14 +346,24 @@ static MenuAnswer run(void) {
         overlay_show(&view, game_width(), game_height(), menu_is_open() || settings_number("tips", 1) != 0);
         game_watch_memory();
         livearea_frame();
+        // START > Video > "Smooth map": the map is shown by a thread of its own. (Not in the last frame before our menu opens: that one stays behind it)
+        const bool smooth = !wanted && !menu_is_open() && game_stage() == GAME_IN_TOWN && settings_number("smooth-map", 0) != 0 && show_can();
+        if (smooth != show_is_on()) {
+            if (smooth) pace_split(show_starts(settings_number("steady-30", 0) != 0)); else { show_stops(); pace_split(false); }
+        }
+        show_begin_frame();
         game_frame();
-        batch_end_frame();
-        watch_drawn();
-        const unsigned screens = pace_screens();
-        eglSwapInterval(0, (EGLint)screens);
-        const uint64_t done = work_begin();
-        vglSwapBuffers(GL_FALSE);
-        work_end(WORK_SHOWING, done, 0);
+        if (show_end_frame()) watch_drawn();
+        else {
+            batch_end_frame();
+            watch_drawn();
+            const unsigned screens = pace_screens();
+            eglSwapInterval(0, (EGLint)screens);
+            const uint64_t done = work_begin();
+            vglSwapBuffers(GL_FALSE);
+            work_end(WORK_SHOWING, done, 0);
+            show_was_shown();
+        }
         work_frame((uint32_t)(plat_us() - begun));
         static int drawn;
         if (++drawn == 300) shaders_work();
@@ -363,6 +375,8 @@ static MenuAnswer run(void) {
 // to the built-in server: that save is waited for (15 seconds at most), then a moment for the game to finish.
 static void save_and_close(bool restart) {
     LOGI("vita", restart ? "saving, then starting again" : "closing");
+    show_stops();
+    pace_split(false);
     watch_closing(town_in_play() ? "Saving your town..." : restart ? "Starting again..." : "Closing...");
     gl_let_go();
     rf_give_way();                               // (the save of a big town needs memory four times its size)
@@ -430,6 +444,7 @@ int main(void) {
         const GameIcon money = gameicon_money();
         overlay_money(money.pixels, money.w, money.h);
     }
+    pause_owner();
     const ScreenSize game = { UI_W, UI_H }, picture = pause_picture_size();
 
     // Load the game's libraries before vitaGL takes its share of the memory
@@ -462,6 +477,7 @@ int main(void) {
     vglSetCircularPoolSize(VERTICES_MB << 20);
     vglInitExtended(0, picture.width, picture.height, KEEP_FREE_MB << 20, SCE_GXM_MULTISAMPLE_NONE);
     gl_screen(game.width, game.height, picture.width, picture.height);
+    gl_squeeze(settings_number("squeezed-pictures", 0) != 0);
     ready_make_room();
     log_memory("after starting the graphics");
     shaders_prepare();

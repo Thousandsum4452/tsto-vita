@@ -18,12 +18,14 @@
 #include "faraway.h"
 #include "farsigns.h"
 #include "history.h"
+#include "missions.h"
 #include "names.h"
 #include "order.h"
 #include "../android/spare.h"
 #include "hud.h"
 #include "idle.h"
 #include "shapes.h"
+#include "shop.h"
 #include "signs.h"
 #include "size.h"
 #include "unseen.h"
@@ -36,6 +38,7 @@
 #include "sounds.h"
 #include "patches.h"
 #include "roads.h"
+#include "roadtool.h"
 #include "saves.h"
 #include "scripts.h"
 #include "signatures.h"
@@ -113,10 +116,12 @@ bool game_load(const GameSetup *s) {
     signatures_apply(mods[2]);
     unpack_apply(mods[2]);
     roads_apply(mods[2]);
+    roadtool_apply(mods[2]);
     checks_apply(mods[2]);
     history_apply(mods[2]);
     order_apply(mods[2]);
     buildings_apply(mods[2]);
+    shop_apply(mods[2]);
     visits_apply(mods[2]);
     squares_apply(mods[2]);
     view_apply(mods[2], s->width, s->height);
@@ -147,6 +152,7 @@ bool game_load(const GameSetup *s) {
     laying_apply(mods[2]);
     pad_apply(mods[2], s->width, s->height);
     donuts_apply(mods[2]);
+    missions_apply(mods[2]);
     events_apply(mods[2]);
     gameicons_prepare();
     loadpic_prepare();
@@ -265,12 +271,13 @@ void game_settings(const char *when) {
     const bool fast = settings_number("performance", 1) != 0, was_fast = pace_is_fast();
     const int size = size_chosen(), was_size = size_now();
     pace_fast(fast);
+    pace_steady(settings_number("steady-30", 0) != 0);
     size_want(size);
     if (!when) return;
     char wrong[120] = "";
     if (was_fast != fast) snprintf(wrong, sizeof wrong, "; performance mode was %s", was_fast ? "on" : "off");
     if (was_size >= 0 && was_size != size) snprintf(wrong + strlen(wrong), sizeof wrong - strlen(wrong), "; the buttons had %d %%", (int)(size_factor(was_size) * 100 + 0.5f));
-    LOGI("settings", "%s: performance mode %s, the game's buttons %d %%%s%s", when, pace_is_fast() ? "on" : "off", (int)(size_factor(size) * 100 + 0.5f), wrong, *wrong ? ": set right" : "");
+    LOGI("settings", "%s: performance mode %s, %s, %sthe game's buttons %d %%%s%s", when, pace_is_fast() ? "on" : "off", settings_number("steady-30", 0) ? "a steady 30 fps" : "up to 60 fps", settings_number("squeezed-pictures", 0) ? "compressed pictures, " : "", (int)(size_factor(size) * 100 + 0.5f), wrong, *wrong ? ": set right" : "");
 }
 static volatile GameStage g_stage;
 GameStage game_stage(void) { return g_stage; }
@@ -312,6 +319,7 @@ void game_frame(void) {
     visits_new_frame();
     squares_new_frame();
     speed_new_frame();
+    missions_new_frame();
     unseen_frame();
     view_new_frame();
     pictures_new_frame();

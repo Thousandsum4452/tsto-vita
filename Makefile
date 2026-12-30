@@ -7,7 +7,7 @@ TITLE_ID   = TSTO00001
 APP_NAME   = tsto-vita
 APP_SHORT  = TSTO Vita
 APP_TITLE  = TSTO Vita (test build)
-APP_VER    = 00.53
+APP_VER    = 00.54
 VITASDK   ?= /usr/local/vitasdk
 PREFIX     = $(VITASDK)/bin/arm-vita-eabi
 CC         = $(PREFIX)-gcc
@@ -24,6 +24,10 @@ OBJS = $(patsubst src/%,build/%.o,$(SRCS) $(ASMS)) $(DEFLATE)
 
 CFLAGS  = -O2 -g -Wall -Wextra -Wno-format-truncation -Wno-unused-parameter -ffunction-sections -fdata-sections \
           -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -std=gnu11
+# make OWNER=1: Cheats > Missions is there from the first start on (pause_owner() in src/ui/pause.h). Not for a build that others get
+ifdef OWNER
+CFLAGS += -DOWNER_BUILD
+endif
 # -u: nothing in the program refers to this setting, so --gc-sections would drop it (as in 0.2.4 and earlier, which ran on
 # the 256 KB stack a Vita app gets by default). The rule for the .elf checks that it is there.
 # __sce_headroom: room behind the code for the module's information. Without it the build stops at "Cannot allocate ...

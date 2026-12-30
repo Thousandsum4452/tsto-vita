@@ -361,6 +361,11 @@ static void check_texture(int i) {
     const SceGxmTexture *t = &g_s.texture[i];
     uint32_t w = t->generic2.width + 1, h = t->generic2.height + 1, format = (uint32_t)t->generic2.base_format << 24 | (uint32_t)t->generic.format0 << 31;
     const void *data = (const void *)(uintptr_t)(t->data_addr << 2);
+    if (format == SCE_GXM_TEXTURE_BASE_FORMAT_UBC3 && t->generic2.type == 5) { // (DXT5 blocks in the chip's own order)
+        if (w != h || w & (w - 1)) gpu_problem("squeezed, but %ux%u: the bench knows only squares", (unsigned)w, (unsigned)h);
+        if (gpu_memory_ok(data, w * h)) gpu_problem("a squeezed texture of %ux%u points into memory that isn't its own: %p", (unsigned)w, (unsigned)h, data);
+        return;
+    }
     int size = bytes_per_pixel(format);
     if (t->generic2.type != 3 || !size) { gpu_problem("a texture of a kind the bench doesn't know: type %u, format %#x", t->generic2.type, (unsigned)format); return; }
     if (gpu_memory_ok(data, ((w + 7) & ~7u) * h * (unsigned)size)) gpu_problem("a texture of %ux%u points into memory that isn't its own: %p", (unsigned)w, (unsigned)h, data);

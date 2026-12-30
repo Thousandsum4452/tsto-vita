@@ -2743,6 +2743,17 @@ void *vglTextureRows(int *w, int *h, int *step) {
 	return tex->data;
 }
 
+// TSTO: the same for one whose blocks are DXT5, in the order the chip wants (square, so the bits of x and y take turns). NULL: it isn't one
+void *vglTextureBlocks(int *side) {
+	texture *tex = &texture_slots[texture_units[server_texture_unit].tex_id[0]];
+	if (tex->status != TEX_VALID || vglGetTexFormat(&tex->gxm_tex) != SCE_GXM_TEXTURE_FORMAT_UBC3_ABGR)
+		return NULL;
+	uint32_t tw, th;
+	vglGetTexSizes(&tex->gxm_tex, &tw, &th);
+	*side = tw;
+	return tw == th ? tex->data : NULL;
+}
+
 void *vglGetTexPaletteDataPointer(GLenum target) {
 	// Aliasing texture unit for cleaner code
 	texture_unit *tex_unit = &texture_units[server_texture_unit];

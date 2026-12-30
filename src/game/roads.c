@@ -17,6 +17,8 @@
 //    anew, with all that stands on them: update(). (With CHECK_ORDER=1 the bench makes everything anew after that and compares.)
 #include "roads.h"
 #include "groups.h"
+#include "roadmap.h"
+#include "roadtool.h"
 #include "../android/bionic.h"
 #include "../core/log.h"
 #include "../core/work.h"
@@ -25,34 +27,6 @@
 #include <stddef.h>
 #include <string.h>
 
-// ---- the game's map ------------------------------------------------------------------------------------------------------
-typedef struct { int32_t id; uint16_t flags, unused; } Piece;
-enum { JOINED = 15, ROAD = 16, EDGE = 32, SOLID = ROAD | EDGE, PASSING = 0x3c0, BY_BUILDINGS = 0x7c0 };    // flags. JOINED: to which of its four neighbours
-typedef struct { Piece piece[4][4]; uint8_t corner[16][16]; } Block;
-typedef struct { int32_t kind, left, right, top, end; } Area;                  // in corners; the first that has a place counts
-typedef struct Areas { int32_t otherwise; const Area *first, *last; } Areas;
-typedef struct Map {
-    const uintptr_t *functions;
-    uint32_t a[4];
-    int32_t across, down, left, top;             // blocks, and the place of the first
-    uint32_t b;
-    int32_t edge_style;
-    uint32_t c[4];
-    int32_t road_kind;
-    uint32_t d[10];
-    int32_t road_style;
-    uint32_t e[9];
-    const int32_t *size, *start;                 // the same four numbers again
-    uint32_t f[3];
-    const struct Areas *areas;                   // what is there without a road
-    Block **block;
-    const struct Map *over;                      // another map whose pieces count as well
-    uint32_t kinds;                              // a bit for each kind of picture that is needed
-    int32_t roads;                               // how many pieces of road
-} Map;
-_Static_assert(offsetof(Block, corner) == 128 && offsetof(Map, across) == 20 && offsetof(Map, edge_style) == 40 && offsetof(Map, road_kind) == 60 &&
-               offsetof(Map, road_style) == 104 && offsetof(Map, size) == 144 && offsetof(Map, areas) == 164 && offsetof(Map, over) == 172 &&
-               offsetof(Map, roads) == 180, "the game's layout");
 enum { DO_COPY = 3, DO_KIND = 5, DO_HAS = 6 };   // places in its table of functions
 
 static uintptr_t g_base;
@@ -74,28 +48,6 @@ static bool one_area(const Areas *a, int x, int y, int n, int *kind) {
     }
     *kind = a->otherwise;
     return true;
-}
-
-static const Block *block_at(const Map *m, int x, int y) {                   // NULL: none there
-    x -= m->left;
-    y -= m->top;
-    return x < 0 || y < 0 || x >= m->across || y >= m->down ? NULL : m->block[y * m->size[0] + x];
-}
-static const Piece *piece_at(const Map *m, int x, int y) {                   // counted in pieces
-    const Block *b = block_at(m, x >> 2, y >> 2);
-    return b ? &b->piece[y & 3][x & 3] : NULL;
-}
-static unsigned flags_in(const Block *b) {                                   // of all its pieces together
-    unsigned f = 0;
-    for (int k = 0; k < 16; k++) f |= b->piece[k / 4][k % 4].flags;
-    return f;
-}
-static unsigned flags_at(const Map *m, int x, int y) {
-    const Piece *p = piece_at(m, x, y), *o;
-    if (!p) return 0;
-    unsigned f = p->flags;
-    if (m->over && (o = piece_at(m->over, x, y))) f |= o->flags & (ROAD | JOINED);
-    return f;
 }
 
 // Which kinds of picture one piece needs: 0x105d5f0, asked for each of its corners
@@ -132,7 +84,7 @@ static uint32_t kinds_of(const Map *m, const Pictures *p, int px, int py) {
     return kinds;
 }
 
-static bool known(const Map *m) {                // is it the kind of map this was written for?
+bool roads_known(const Map *m) {                // is it the kind of map this was written for?
     return m->functions[DO_COPY] == g_base + 0x10551a0u && m->functions[DO_KIND] == g_base + 0x105d5f0u && m->functions[DO_HAS] == g_base + 0x10567f8u &&
            m->size[0] == m->across && m->size[1] == m->down && m->start[0] == m->left && m->start[1] == m->top;
 }
@@ -194,6 +146,7 @@ static int number_of(const Map *m) {
     for (int i = 0; i < MAPS; i++) if (map_number(i) == m) return i;
     return -1;
 }
+bool roads_is_towns(const void *map) { return g_base && number_of(map) >= 0; }
 static Was *room_for(int i, const Map *m) {       // to write down what its blocks are like
     const int n = m->across * m->down;
     if (g_was[i].blocks < n) {
@@ -213,7 +166,7 @@ static unsigned next_round(void) {
     return rounds;
 }
 static void mark_kinds(Map *m, int buildings) {
-    if (!known(m)) { const int i = number_of(m); if (i >= 0) g_was[i].good = false; g_mark_kinds(m, buildings); return; }
+    if (!roads_known(m)) { const int i = number_of(m); if (i >= 0) g_was[i].good = false; g_mark_kinds(m, buildings); return; }
     if (buildings) {                              // this one, with all that stands on it. (The game does that when a piece of road is put down.)
         if (update_one(m)) return;
         const int i = number_of(m);
@@ -265,7 +218,7 @@ static void put_building(Map *m, void *building) {
     static struct { const Building *b; unsigned round; int row, column; float wide, deep; } last;
     const Building *b = building;
     if (!g_round) note_place(b);                 // (one by itself, between the rounds)
-    if (!known(m) || !g_round) { g_put_building(m, building); return; }
+    if (!roads_known(m) || !g_round) { g_put_building(m, building); return; }
     if (last.b != b || last.round != g_round) {
         float at[8];
         ((void (*)(float *, const Building *))b->functions[DO_PLACE])(at, b);
@@ -335,6 +288,10 @@ static void fetch_soon(void *const *at, void *const *last, int left) {
 }
 // Where does everything stand, and what is different from the last time? false: too much, or it isn't known how it was
 static bool look_at_buildings(void) {
+    static unsigned looked;                      // for a piece of road that is put down it is asked twice, and nothing goes anywhere in between
+    const unsigned piece = roadtool_puts_down();
+    if (piece && looked == piece && g_stood.good && !g_notes) return true;
+    looked = piece;
     const Land *l = ((const Land *(*)(void))(g_base + 0xf096fcu))();
     const Places *p = &l->all->list;
     const int most = places_count(p), had = g_stood.n;
@@ -409,7 +366,7 @@ static void put_again(Map *m, const Stood *s) {  // only into the blocks that ar
     while (n-- > 0) *kept[n].at = kept[n].was;
 }
 static bool can_update(int i, const Map *m) {
-    return known(m) && !m->over && m->across * m->down <= (int)sizeof g_anew && g_was[i].good && g_was[i].m == m && g_was[i].left == m->left && g_was[i].top == m->top &&
+    return roads_known(m) && !m->over && m->across * m->down <= (int)sizeof g_anew && g_was[i].good && g_was[i].m == m && g_was[i].left == m->left && g_was[i].top == m->top &&
            g_was[i].at == m->block && g_was[i].blocks >= m->across * m->down && g_was[i].areas == areas_of(m);
 }
 static void update_map(int i, Map *m) {
@@ -467,10 +424,10 @@ static void update_map(int i, Map *m) {
 // What the road that is being laid costs. The tool asks in every frame, and the game copies a whole map to find out: half of the tool's time,
 // with nothing changed. The answer is kept until a piece of the map is other, or one of the ten maps was made again.
 static unsigned g_maps_made;                     // goes up whenever a map is made: the real ones are part of the price as well
-static int (*g_price)(const Map *, const void *);
-static int road_price(const Map *m, const void *style) {
-    static struct { const Map *m; const void *style; unsigned made; uint32_t pieces; int price; bool good; } last;
-    if (!known(m)) return g_price(m, style);
+static int (*g_price)(const Map *, const Map *);
+static int road_price(const Map *m, const Map *style) {
+    static struct { const Map *m; const Map *style; unsigned made; uint32_t pieces; int price; bool good; } last;
+    if (!roads_known(m)) return g_price(m, style);
     uint32_t pieces = 2166136261u;
     const int all = m->across * m->down;
     for (int k = 0; k < all; k++) {
@@ -479,7 +436,7 @@ static int road_price(const Map *m, const void *style) {
         if (b) pieces = (pieces ^ flags_of(b)) * 16777619u;
     }
     if (!last.good || last.m != m || last.style != style || last.made != g_maps_made || last.pieces != pieces) {
-        last.price = g_price(m, style);
+        last.price = g_price(roadtool_other_than(m, style), style);
         last.m = m; last.style = style; last.made = g_maps_made; last.pieces = pieces; last.good = true;
     }
     return last.price;
@@ -494,7 +451,7 @@ static void after(bool all) {                    // what the game does when they
 // What the copy is like, after the game made it whole
 static void remember_copy(Map *m) {
     g_was[COPY].good = false;
-    if (!known(m) || m->over) return;
+    if (!roads_known(m) || m->over) return;
     Was *was = room_for(COPY, m);
     if (!was) return;
     const Pictures p = { PICTURES(m, 1), PICTURES(m, 2) };

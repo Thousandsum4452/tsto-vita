@@ -13,6 +13,7 @@
 #include "pace.h"
 #include "../core/log.h"
 #include "../gfx/batch.h"
+#include "../gfx/seen.h"
 #include <math.h>
 #include <stddef.h>
 #include <string.h>
@@ -41,27 +42,11 @@ StillCount still_count(void) {
     return c;
 }
 
-static void both(float *out, const float *a, const float *b) {
-    for (int i = 0; i < 4; i++) for (int k = 0; k < 4; k++) out[i * 4 + k] = a[i * 4] * b[k] + a[i * 4 + 1] * b[4 + k] + a[i * 4 + 2] * b[8 + k] + a[i * 4 + 3] * b[12 + k];
-}
-static bool is_flat(const float *m) { return m[12] == 0 && m[13] == 0 && m[14] == 0 && m[15] == 1; }      // nothing gets smaller with the distance
-// What brings a place in the old picture to where it is in the new one: now * (old backwards)
-static bool from_old_to_new(float *out, const float *now, const float *old) {
-    if (!is_flat(now) || !is_flat(old)) return false;
-    const float a = old[0], b = old[1], c = old[2], d = old[4], e = old[5], f = old[6], g = old[8], h = old[9], i = old[10];
-    const float all = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
-    if (!(fabsf(all) > 1e-30f)) return false;
-    float back[16] = { (e * i - f * h) / all, (c * h - b * i) / all, (b * f - c * e) / all, 0, (f * g - d * i) / all, (a * i - c * g) / all, (c * d - a * f) / all, 0,
-                       (d * h - e * g) / all, (b * g - a * h) / all, (a * e - b * d) / all, 0, 0, 0, 0, 1 };
-    for (int r = 0; r < 3; r++) back[r * 4 + 3] = -(back[r * 4] * old[3] + back[r * 4 + 1] * old[7] + back[r * 4 + 2] * old[11]);
-    both(out, now, back);
-    return true;
-}
-#define FAR 1.1f                                 // (what was kept goes to BATCH_EDGE, but of the ground there is less beside the picture)
+#define FAR BATCH_REACH                               // (what was kept goes to BATCH_EDGE, but of the ground there is less beside the picture)
 _Static_assert(FAR < BATCH_EDGE, "more than there is");
 // Is all of the new picture inside what was kept? (Only moved, nearer or further away: the same everywhere)
 static bool reaches(const float *to) {
-    if (fabsf(to[1]) + fabsf(to[4]) + fabsf(to[2]) + fabsf(to[6]) > 1e-3f || !(to[0] > 0.5f && to[5] > 0.5f && to[0] < 2 && to[5] < 2)) return false;
+    if (!seen_only_moved(to)) return false;
     return to[0] * FAR - fabsf(to[3]) >= 1 && to[5] * FAR - fabsf(to[7]) >= 1;
 }
 
@@ -72,8 +57,8 @@ static bool can_be_shown_again(const Town *t) {
     float now[16], seen[16], from[16];
     memcpy(seen, t->view->camera + SEEN, sizeof seen);
     memcpy(from, t->view->camera + FROM, sizeof from);
-    both(now, seen, from);
-    if (from_old_to_new(g_to, now, g_kept.at) && reaches(g_to)) return true;
+    seen_both(now, seen, from);
+    if (seen_from_old_to_new(g_to, now, g_kept.at) && reaches(g_to)) return true;
     g_count.moved++;
     return false;
 }
@@ -108,6 +93,11 @@ static void fetch_ahead(const Queue *q) {
     for (const Piece *const *p = first; p < end; p++) { const Mesh *m = (*p)->mesh; __builtin_prefetch(m->corners); __builtin_prefetch((const char *)m->corners + 32); __builtin_prefetch(m->order); __builtin_prefetch(m->look); }
 }
 static void all_queues(Queues *q) {
+    if (batch_is_written()) for (uint32_t i = 0; i < q->n; i++) if (q->queue[i] == g_queue && !g_again) {     // the map is shown by a thread of its own (gfx/show.c)
+        float at[16];
+        seen_both(at, g_queue->seen, g_queue->from);
+        batch_seen_from(at);
+    }
     for (uint32_t i = 0; i < q->n; i++) {
         Queue *one = q->queue[i];
         void (*const flush)(Queue *) = (void (*)(Queue *))one->functions[FLUSH];
@@ -116,8 +106,8 @@ static void all_queues(Queues *q) {
             flush(one);                          // (it is empty; but it makes ready what the game expects)
             batch_show_again(g_to);
         } else {
-            both(g_kept.at, one->seen, one->from);
-            g_kept.right = is_flat(g_kept.at);
+            seen_both(g_kept.at, one->seen, one->from);
+            g_kept.right = seen_is_flat(g_kept.at);
             g_kept.order = *order_changes();
             batch_keep(true);
             flush(one);

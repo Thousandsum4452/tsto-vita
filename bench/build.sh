@@ -14,7 +14,7 @@ ANDROID="$(ls src/android/*.c) src/android/setjmp.S"
 CONTENT="$(ls src/content/*.c) src/server/content.c src/setup/zip.c"
 DEFLATE="libs/libdeflate/lib/deflate_decompress.c libs/libdeflate/lib/utils.c"
 GAME="$DEFLATE $(ls src/setup/*.c) $(ls src/content/*.c) $(ls src/server/*.c) $(ls src/game/*.c) $(ls src/game/*.S) $(ls src/ui/*.c) $(ls src/jni/*.c)
-      src/gfx/gl_syms.c src/audio/al_syms.c src/audio/sound_memory.c src/platform/bench/fake_al.c"
+      src/gfx/gl_syms.c src/gfx/squeeze.c src/audio/al_syms.c src/audio/sound_memory.c src/platform/bench/fake_al.c"
 FAKE_GL=src/platform/bench/fake_gl.c
 
 # The other graphics: the real vitaGL (libs/vitaGL) on a stand-in for the Vita's chip (bench/gpu), as a library in
@@ -40,10 +40,10 @@ real_gl() {
     REAL_GL_OBJECTS=""
     local menu=""
     [ -n "$MENU" ] && menu="src/platform/vita/menu.c src/platform/vita/watch.c src/platform/vita/screen.c"
-    for f in bench/gpu/*.c src/gfx/shaders.c src/gfx/gl_vita.c src/gfx/batch.c $menu; do
+    for f in bench/gpu/*.c src/gfx/shaders.c src/gfx/gl_vita.c src/gfx/batch.c src/gfx/show.c $menu; do
         [ -z "$MENU" ] && [ "$f" = bench/gpu/console.c ] && continue
         o="$out/gpu_$(basename "$f").o"
-        $CC $REAL_GL_FLAGS -Wall -Wextra -Wno-format-truncation -DUI_FOLDER=\"$PWD/ui/\" -c "$f" -o "$o" || return 1
+        $CC $REAL_GL_FLAGS -Wall -Wextra -Wno-format-truncation -DQUICK_MS=6000 -DUI_FOLDER=\"$PWD/ui/\" -c "$f" -o "$o" || return 1
         REAL_GL_OBJECTS="$REAL_GL_OBJECTS $o"
     done
     REAL_GL_LIBS="$REAL_GL_OBJECTS $out/libvitaGL.a -Wl,--no-enum-size-warning"

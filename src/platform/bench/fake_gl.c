@@ -86,3 +86,10 @@ void glViewport(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h
 
 const SymEntry g_gl_bench_syms[] = { SYM(glMapBufferOES), SYM(glUnmapBufferOES), SYM(glValidateProgram), SYM_END };
 void glReadPixels(int x, int y, int w, int h, unsigned f, unsigned t, void *d) { (void)x; (void)y; (void)f; (void)t; memset(d, 0, (size_t)w * (size_t)h * 4); }
+
+// What gl_vita.c does for the game's own pictures: nothing is seen here
+#include "../../gfx/gl_vita.h"
+bool gl_save_screen(const char *path) { (void)path; return false; }
+uint32_t gl_picture_key(const void *dots, size_t bytes) { (void)dots; return (uint32_t)bytes | 1; }
+void gl_sharpen(uint32_t key) { (void)key; }
+void gl_replace(uint32_t key, int w, int h, GlMake make) { (void)key; (void)w; (void)h; (void)make; }

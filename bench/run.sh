@@ -54,10 +54,10 @@ WRAPS="$(wrap pthread_mutex_init pthread_mutex_destroy pthread_cond_init pthread
 if [ -z "$NOBUILD" ] && [ -n "$GPU" ]; then
     mkdir -p "$OUT/gpu"
     real_gl "$OUT/gpu"
-    $CC $CFLAGS -DREAL_GL ${MENU:+-DBENCH_MENU} -r -o "$OUT/gpu/app.o" bench/run_game.c bench/control.c bench/check_xml.c bench/check_order.c $CORE $ANDROID $GAME $EXTRA
+    $CC $CFLAGS -DREAL_GL ${MENU:+-DBENCH_MENU} -r -o "$OUT/gpu/app.o" bench/run_game.c bench/control.c bench/quests.c bench/check_xml.c bench/check_order.c $CORE $ANDROID $GAME $EXTRA
     $LINK_CXX -o "$PROGRAM" "$OUT/gpu/app.o" $REAL_GL_LIBS $WRAPS $LIBS
 elif [ -z "$NOBUILD" ]; then
-    $CC $CFLAGS -o "$PROGRAM" bench/run_game.c bench/control.c bench/check_xml.c bench/check_order.c $CORE $ANDROID $GAME $FAKE_GL $EXTRA $WRAPS $LIBS
+    $CC $CFLAGS -o "$PROGRAM" bench/run_game.c bench/control.c bench/quests.c bench/check_xml.c bench/check_order.c $CORE $ANDROID $GAME $FAKE_GL $EXTRA $WRAPS $LIBS
 fi
 [ -n "$BEHIND" ] && export BENCH_BEHIND=1
 [ -n "$PICTURES" ] && export BENCH_PICTURES="$PICTURES"

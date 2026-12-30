@@ -5,7 +5,7 @@ is part of the Python package panda3d: pip download panda3d, unzip the .whl, and
 (without an argument it looks for an installed panda3d)."""
 import ctypes, glob, os, re, sys
 
-OPTIONS = ["TEXTURE", "VERTEX_COLOUR", "COLOUR", "ALPHA_TEST", "SECOND_TEXTURE", "TEXTURE_IS_ALPHA", "SECOND_IS_ALPHA"]
+OPTIONS = ["TEXTURE", "VERTEX_COLOUR", "COLOUR", "ALPHA_TEST", "SECOND_TEXTURE", "TEXTURE_IS_ALPHA", "SECOND_IS_ALPHA", "SQUEEZED_PAGES"]
 
 
 def find_library():

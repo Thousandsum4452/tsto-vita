@@ -6,6 +6,11 @@
 //   back                             Android's Back button
 //   hold MS up cross lx=0.5 ...      the Vita's buttons and sticks (src/game/pad.h: PadButton; lx ly rx ry)
 //   spots                            what can be tapped now, and what the game's windows and camera are at, to the log
+//   allparts                         every part of every mission is looked at once
+//   faces                            the people of the missions whose picture isn't found
+//   quest NAME                       what the game knows of a mission, by its name in the scripts
+//   quests FILE                      all missions it has loaded, with their states
+//   mission 0|1|2|3 NAME             shows it; starts it as in the game; starts it anyway; finishes its tasks (src/game/missions.h)
 //   asleep SECONDS                   as if the console had been in standby for so long
 //   low                              tells the game that memory is short, as Android does
 //   start                            with MENU=1: opens the START menu; "hold" and "touch" are for it until it closes
@@ -17,11 +22,18 @@
 //   part                             with bench/cost: another part begins here
 // It is read and deleted when the lines before are done; then FILE.done says so.
 #include "control.h"
+#include "quests.h"
 #include "../src/android/bionic.h"
 #include "../src/content/album.h"
 #include "../src/core/log.h"
+#include "../src/game/pace.h"
+#include "../src/gfx/show.h"
+#include "../src/core/settings.h"
 #include "../src/game/donuts.h"
 #include "../src/game/game.h"
+#include "../src/game/gameicons.h"
+#include "../src/ui/player.h"
+#include "../src/game/missions.h"
 #include "../src/game/pad.h"
 #include "../src/game/spots.h"
 #include "../src/game/touch.h"
@@ -115,6 +127,7 @@ static bool next_line(const char *path) {
     static uint64_t until;
     static int step, x, y, x2, y2;               // a touch that goes on: 1 to 12 frames
     uint64_t now = plat_ms();
+    if (quests_plays()) return true;
     if (step) {
         int k = step++;
         if (k < 12) { if (x2 != x || y2 != y) game_touch(1, 0, x + (x2 - x) * k / 11, y + (y2 - y) * k / 11); return true; }
@@ -150,13 +163,60 @@ static bool next_line(const char *path) {
     else if (!strncmp(line, "low", 3)) game_memory_is_low();
     else if (sscanf(line, "asleep %d", &ms) == 1) bench_later_us += (int64_t)ms * 1000000;
     else if (!strncmp(line, "spots", 5)) print_spots();
+    else if (!strncmp(line, "calm", 4)) quests_calm();
+    else if (!strncmp(line, "signs", 5)) quests_signs();
+    else if (!strncmp(line, "playall ", 8)) { char out[200]; if (sscanf(line + 8, "%199s %199s", word, out) == 2) quests_play(word, out); }
+    else if (sscanf(line, "quests %199s", word) == 1) quests_list(word);
+    else if (sscanf(line, "quest %199s", word) == 1) quest_show(word);
+    else if (sscanf(line, "mission %d %199s", &ms, word) == 2) {
+        int who, which, part;
+        PartLook look;
+        if (!missions_open() || !missions_where(word, &who, &which, &part)) LOGI("bench", "no mission %s", word);
+        else {
+            LOGI("bench", "mission: %d", ms == 1 ? missions_start(who, which, part, START_FAIR) : ms == 2 ? missions_start(who, which, part, START_ANYWAY) : ms == 3 ? missions_finish(who, which, part, -1) : -1);
+            missions_look(who, which, part, &look);
+            char title[80], one[80];
+            missions_title(who, which, title, sizeof title);
+            missions_part(who, which, part, one, sizeof one);
+            LOGI("bench", "'%s' part %d of %d '%s': state %d, done %d times, %d missing, %d tasks left%s", title, part + 1, missions_parts(who, which), one, look.state, look.times, look.missing, look.tasks_left, look.speaks ? ", talk" : "");
+            for (int i = 0; i < look.n; i++) LOGI("bench", "   %s %s: %s", look.line[i].kind == LINE_NEED ? "needs" : "task", look.line[i].state == LINE_OK ? "ok" : look.line[i].state == LINE_ANY ? "any job" : "missing", look.line[i].text);
+        }
+    }
+    else if (!strncmp(line, "faces", 5) && missions_open()) {                // which of the people have a picture
+        static uint32_t tile[UI_TILE_W * UI_TILE_H];
+        int none = 0;
+        const uint64_t t0 = plat_ms();
+        for (int i = MISSIONS_PEOPLE; i < missions_people(); i++) if (!gameicons_face(missions_face(i), tile)) { none++; const char *f = missions_face(i); LOGI("bench", "no face: %s (%s)", missions_person(i), f ? f : "no name"); }
+        LOGI("bench", "%d of %d people have no face; %u ms", none, missions_people() - MISSIONS_PEOPLE, (unsigned)(plat_ms() - t0));
+    }
+    else if (!strncmp(line, "allparts", 8) && missions_open()) {              // every part of every mission, as the menu shows it
+        PartLook look;
+        char text[80];
+        int n = 0, any = 0, missing = 0;
+        const uint64_t t0 = plat_ms();
+        for (int who = MISSIONS_ALL; who <= MISSIONS_HIDDEN; who += MISSIONS_HIDDEN - MISSIONS_ALL) for (int m = 0; m < missions_of(who); m++) for (int p = 0; p < missions_parts(who, m); p++) {
+            missions_title(who, m, text, sizeof text);
+            missions_part(who, m, p, text, sizeof text);
+            missions_look(who, m, p, &look);
+            n++;
+            missing += look.missing > 0;
+            for (int i = 0; i < look.n; i++) if (look.line[i].state == LINE_ANY) { any++; LOGI("bench", "any job: %s, %s", missions_name(who, m, p), look.line[i].text); }
+        }
+        LOGI("bench", "all %d parts looked at in %u ms; %d lack something, %d tasks take any job", n, (unsigned)(plat_ms() - t0), missing, any);
+    }
     else if (!strncmp(line, "part", 4)) g_part = true;
     else if (!strncmp(line, "tree", 4)) { const char *w = *(char **)(scorpio_base() + 0x1a459f4u); if (w) print_tree(*(char **)(w + 688), 0); }
     else if (sscanf(line, "touch %d %d", &x, &y) == 2) { g_touch.until = now + 150; g_touch.x = x; g_touch.y = y; until = now + 200; }
 #ifdef BENCH_MENU
-    else if (!strncmp(line, "start", 5)) { watch_pause(true); LOGI("bench", "the START menu says %d", (int)menu_pause()); watch_pause(false); game_settings("after the menu"); }
+    else if (!strncmp(line, "start", 5)) { show_stops(); pace_split(false); watch_pause(true); LOGI("bench", "the START menu says %d", (int)menu_pause(false)); watch_pause(false); game_settings("after the menu"); }
 #endif
 #ifdef REAL_GL
+    else if (!strncmp(line, "smoothcount", 11)) {
+        const ShowCount c = show_count();
+        LOGI("show", "%u pictures of the map for %u frames of the game; %u were drawn as usual, the last one: %s; the game waited %u ms", c.shown, c.frames, c.direct, c.why ? c.why : "-", c.waited_ms);
+    }
+    else if (sscanf(line, "always %d", &ms) == 1) { extern bool g_gpu_always; g_gpu_always = ms != 0; }
+    else if (sscanf(line, "smooth %d", &ms) == 1) settings_set_number("smooth-map", ms);
     else if (sscanf(line, "shot %199s", word) == 1) { gpu_want_picture(word); until = now + 2500; }
 #endif
     else if (!strncmp(line, "holds", 5) && guard_holds) guard_holds();

@@ -3,7 +3,7 @@
 #include <stdbool.h>
 
 void tour_start(void);                           // it begins with the next frame in the town
-void tour_stop(void);
+void tour_stop(const char *why);
 bool tour_on(void);
 // Once a frame while it is on: that the map moves towards a place on the ground; and whether it is seen from far away. false: it is over
 // most: how far towards that place in this frame at most (pixels); 0: there as fast as the map can

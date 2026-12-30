@@ -14,4 +14,5 @@ void menu_sees(const Picture *p);                // every picture the game shows
 typedef enum { MENU_GO_ON, MENU_RESTART, MENU_CLOSE } MenuAnswer;
 bool menu_settle(void);                          // the main loop calls it before each frame: once a town is chosen, what was changed in "Options" gets
                                                  // into the game. false: the app has to start anew for it
-MenuAnswer menu_pause(void);                     // over the game's picture; the main loop waits meanwhile
+bool menu_asks(void);                            // the main loop, once a frame: the question about the missions wants to be shown, with menu_pause(true)
+MenuAnswer menu_pause(bool asks);                      // over the game's picture; the main loop waits meanwhile

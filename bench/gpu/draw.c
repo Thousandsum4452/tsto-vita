@@ -7,14 +7,18 @@
 #include <stdlib.h>
 #include <string.h>
 
-bool g_gpu_drawing;
+bool g_gpu_drawing, g_gpu_always;
 static char g_path[300];
 static FILE *g_list;                     // BENCH_DRAWS=1: what was drawn goes into PICTURE.txt, a line for each draw
 static int g_state;                       // 0 nothing asked, 1 wait for the next frame's start, 2 this frame is drawn
 
 void gpu_want_picture(const char *path) { snprintf(g_path, sizeof g_path, "%s", path); g_state = 1; }
+// The frame that begins now, for a test that draws it itself. (The other one is for a clock: it waits for the end of the frame that is being drawn)
+void gpu_take_this_frame(const char *path) { snprintf(g_path, sizeof g_path, "%s", path); remove(path); g_state = 2; g_gpu_drawing = true; }
 
 void gpu_frame_shown(const void *base, int w, int h, int stride) {
+    const bool always = g_gpu_always;            // every frame is drawn, also when no picture of it is wanted: for what reads the screen itself (the city photo)
+    if (always && g_state != 2) g_gpu_drawing = true;
     if (g_state == 1) {
         char list[310];
         snprintf(list, sizeof list, "%s.txt", g_path);
@@ -26,7 +30,7 @@ void gpu_frame_shown(const void *base, int w, int h, int stride) {
     if (g_state != 2) return;
     if (g_list) { fclose(g_list); g_list = NULL; }
     g_state = 0;
-    g_gpu_drawing = false;
+    g_gpu_drawing = always;
     FILE *f = fopen(g_path, "wb");
     if (!f) return;
     fprintf(f, "P6\n%d %d\n255\n", w, h);
@@ -73,7 +77,26 @@ static int wrap(int i, int n, int mode) {
     return i < 0 ? 0 : i >= n ? n - 1 : i;
 }
 
+// One dot of a DXT5 block. The blocks lie so that the bits of y and x take turns, y first
+static void squeezed_texel(const uint8_t *data, unsigned x, unsigned y, float c[4]) {
+    unsigned at = 0;
+    for (int i = 0; i < 12; i++) at |= (y / 4 >> i & 1) << 2 * i | (x / 4 >> i & 1) << (2 * i + 1);
+    const uint8_t *b = data + 16 * at;
+    const unsigned i = y % 4 * 4 + x % 4;
+    uint64_t which = 0;
+    for (int k = 0; k < 6; k++) which |= (uint64_t)b[2 + k] << 8 * k;
+    const unsigned a = which >> 3 * i & 7, a0 = b[0], a1 = b[1];
+    c[3] = (float)(a < 2 ? b[a] : a0 > a1 ? ((8 - a) * a0 + (a - 1) * a1) / 7 : a == 6 ? 0 : a == 7 ? 255 : ((6 - a) * a0 + (a - 1) * a1) / 5) / 255;
+    const unsigned e[2] = { b[8] | (unsigned)b[9] << 8, b[10] | (unsigned)b[11] << 8 }, k = b[12 + i / 4] >> i % 4 * 2 & 3;
+    float p[2][3];
+    for (int s = 0; s < 2; s++) { p[s][0] = (float)(e[s] >> 11) / 31; p[s][1] = (float)(e[s] >> 5 & 63) / 63; p[s][2] = (float)(e[s] & 31) / 31; }
+    // As with DXT1: with the first end not greater than the second there are three colours, and the fourth is black. (On paper DXT5 has always four; the Vita's chip showed black dots all over.)
+    if (e[0] <= e[1] && k == 3) { c[0] = c[1] = c[2] = 0; return; }
+    const float part = k == 0 ? 0 : k == 1 ? 1 : e[0] <= e[1] ? 0.5f : k == 2 ? 1 / 3.0f : 2 / 3.0f;
+    for (int s = 0; s < 3; s++) c[s] = p[0][s] * (1 - part) + p[1][s] * part;
+}
 static void texel(const Tex *t, int x, int y, float c[4]) {
+    if (t->format == SCE_GXM_TEXTURE_BASE_FORMAT_UBC3) { squeezed_texel(t->data, (unsigned)wrap(x, t->w, t->umode), (unsigned)wrap(y, t->h, t->vmode), c); return; }
     const uint8_t *p = t->data + wrap(y, t->h, t->vmode) * t->pitch + wrap(x, t->w, t->umode) * t->size;
     unsigned v = t->size == 2 ? p[0] | (unsigned)p[1] << 8 : 0;
     switch (t->format) {
@@ -194,6 +217,7 @@ static void pixel(const Job *j, int x, int y, float u, float v, const float vc[4
     const Program *fp = j->fp;
     float c[4] = { 1, 1, 1, 1 };
     if (fp->texture >= 0) { sample(&j->t1, u, v, c); if (fp->only_alpha) c[0] = c[1] = c[2] = 1; }
+    if (fp->full >= 0) { const float f = s->fragment_uniforms[fp->full]; for (int i = 0; i < 3; i++) c[i] *= 1 - f + f * c[3]; }
     if (fp->colour >= 0) for (int i = 0; i < 4; i++) c[i] *= vc[i];
     if (fp->uniform >= 0) for (int i = 0; i < 4; i++) c[i] *= s->fragment_uniforms[fp->uniform + i];
     if (fp->alpha_test >= 0 && c[3] < s->fragment_uniforms[fp->alpha_test]) return;

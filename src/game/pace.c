@@ -56,6 +56,8 @@ static unsigned g_every = 1;
 static bool g_fast;                              // START > Performance mode: the drawing goes first
 void pace_fast(bool on) { g_fast = on; }
 bool pace_is_fast(void) { return g_fast; }
+static bool g_steady;                            // START > Frame rate: 30 a second also where 60 could be had, so it doesn't go from the one to the other
+void pace_steady(bool on) { g_steady = on; }
 
 static float with(unsigned n) { return (g_cost.turn + g_cost.draws + g_cost.again * (float)(n - 1)) / (float)n; }
 static float longest(unsigned n) {               // of the frames that share a turn
@@ -76,7 +78,7 @@ static void watch_smooth(void) {
     const uint64_t now = plat_us();
     const float ms = (float)(now - g_smooth.last_us) * 1e-3f;
     g_smooth.last_us = now;
-    const bool can = smooth() && now >= g_smooth.not_before;
+    const bool can = !g_steady && smooth() && now >= g_smooth.not_before;
     if (can != g_smooth.on) { g_smooth.on = can; g_smooth.frames = 0; g_smooth.ms = 0; }
     if (!g_smooth.on || ms > 100) return;
     g_smooth.ms += ms;
@@ -99,7 +101,10 @@ void pace_worked(uint32_t us) {                  // so long the game took for th
     if (g_cost.turn_us || g_first_us) g_cost.turn += (turn + (float)g_first_us * 1e-3f - g_cost.turn) / 6;
     g_first_us = 0;
 }
+static bool g_split;
+void pace_split(bool on) { g_split = on; }
 static unsigned every(void) {                    // the town has its turn in every such frame
+    if (g_split) return g_every = 1;             // (the map is moved by another thread in between: gfx/show.c)
     static unsigned since;
     if (++since < FRAMES_THE_SAME) return g_every;
     const unsigned most = g_fast ? MOST_FAST : with(2) > WANTED + 3 ? 3 : 2;

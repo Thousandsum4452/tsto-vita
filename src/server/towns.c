@@ -167,10 +167,10 @@ bool towns_new(char *name, size_t n) {
     return false;
 }
 
-bool towns_copy(const char *from, char *name, size_t n) {
+static bool copy(const char *from, const char *word, char *name, size_t n) {
     char a[400], b[400];
     for (int i = 1; ; i++) {
-        if (i == 1) snprintf(name, n, "%.36s copy", from); else snprintf(name, n, "%.36s copy %d", from, i);
+        if (i == 1) snprintf(name, n, "%.36s %s", from, word); else snprintf(name, n, "%.36s %s %d", from, word, i);
         path_of(b, sizeof b, name, "");
         if (!exists(b)) break;
         if (i == 1000) return false;
@@ -189,6 +189,22 @@ bool towns_copy(const char *from, char *name, size_t n) {
     }
     if (!ok) { LOGW("town", "%s could not be copied (memory card full?)", from); towns_delete(name); }
     return ok;
+}
+
+bool towns_copy(const char *from, char *name, size_t n) { return copy(from, "copy", name, n); }
+bool towns_copy_as(const char *from, const char *word, char *name, size_t n) { return copy(from, word, name, n); }
+
+bool towns_is_test(void) {
+    const char *t = strstr(towns_chosen(), " test");
+    return t && (!t[5] || t[5] == ' ');
+}
+bool towns_make_test(void) {
+    char name[48];
+    if (!copy(towns_chosen(), "test", name, sizeof name)) return false;
+    LOGI("town", "%s is played from here on, a copy of %s for tests", name, towns_chosen());
+    towns_choose(name);
+    settings_set("town-in-game", name);          // (the game's own copy goes along: town.c)
+    return true;
 }
 
 bool towns_delete(const char *name) {

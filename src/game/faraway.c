@@ -31,6 +31,7 @@
 #include "pace.h"
 #include "pages.h"
 #include "shapes.h"
+#include "shop.h"
 #include "view.h"
 #include "../android/spare.h"
 #include "../core/log.h"
@@ -346,7 +347,10 @@ void faraway_turn(void *land, uint32_t seconds) {
     const float to_x = was_x + ahead_x, to_z = was_z + ahead_z;
     middle[0] = to_x;
     middle[1] = to_z;
-    if (pace_turn() == 1) order_ready(l->all);
+    if (pace_turn() == 1) {                      // the town has just opened
+        order_ready(l->all);
+        shop_forget();
+    }
     turn_each(l, seconds);
     if (is_same(l)) around_new_turn();
     if (!(middle[0] < to_x || middle[0] > to_x)) middle[0] = was_x;           // (unless somebody moved the map in the meantime)

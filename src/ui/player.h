@@ -10,12 +10,16 @@ enum { UI_ROWS = 40, UI_KEYS = 3 };
 enum { UI_NO_ICON, UI_GO_ON, UI_EVENT, UI_DONUT, UI_CONTROLS, UI_PICTURE, UI_SIZE, UI_TIPS, UI_FPS, UI_LOOK, UI_TOWN, UI_CLOSE, UI_TOUCH, UI_CHEATS, UI_VIDEO, UI_ICONS };
 // Some rows have a sign of their own only in the user's copy of the game (game/gameicons.c)
 enum { UI_SPEED = UI_ICONS, UI_STICKS, UI_MAP, UI_POINT, UI_PICK, UI_TAP, UI_BACK, UI_BUILD, UI_MOVE, UI_TASKS, UI_ZOOM_OUT, UI_ZOOM_IN, UI_TURN, UI_STORE, UI_USUAL, UI_GAME_ICONS };
+struct UiCard;
 typedef struct {
+    const struct UiCard *card;                   // a card is shown instead of the player: ui/card.h. NULL: none
     const char *title, *corner;                  // the line at the top; corner: at its right end, or NULL
     // A list ...
-    struct { char text[40], value[40]; int icon, game_icon, slider, steps; } row[UI_ROWS];               // game_icon: instead of `icon`, when there are pictures of the game (0: the same);
+    struct { char text[64], value[40]; int icon, game_icon, slider, steps; const uint32_t *picture; } row[UI_ROWS];           // game_icon: instead of `icon`, when there are pictures of the game (0: the same);
                                                  // slider: 0, or 1 and the step it is at; steps: how many it has (0: UI_STEPS)
+                                                 // picture: a tile of its own instead of a sign, or NULL
     int n, at;                                   // rows, and the one that is picked
+    int from;                                    // a list can be longer than UI_ROWS: row[0] is this one of it (else 0), and those around the picked one are there
     int icon;                                    // what the page is about: one of the signs of the main page
     bool main;                                   // it is the main page
     const uint32_t *preview;                     // UI_PREVIEW_W x UI_PREVIEW_H, at the right of the list, or NULL
@@ -39,6 +43,7 @@ typedef struct { char magic[8]; uint32_t made_of, n; uint8_t there[64]; } UiTile
 void player_icons(const char *file);
 bool player_look(int look);                      // false: it can't be read, and it is 0 now. -1: nothing in memory any more
 const char *player_look_name(int look);
+void player_card(bool there);                     // the pictures of a card: in memory only while one is shown
 bool player_sideways(const UiView *v);           // left and right go from row to row
 bool player_moves(void);                         // the last picture was one on the way to the next: draw again
 

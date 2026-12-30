@@ -27,5 +27,11 @@ void gl_sharpen(uint32_t key);
 typedef bool (*GlMake)(const void *was, void *to, int w, int h, bool four_bits);
 void gl_replace(uint32_t key, int w, int h, GlMake make);
 
+// The pages with the town's big pictures in half the memory (squeeze.c). To be said before the first of them is made; true: they are
+void gl_squeeze(bool on);
+bool gl_squeezes(void);
+bool gl_is_squeezed(unsigned texture);
+enum { GL_SQUEEZED_SIDE = 2048 };                // the others have places that don't begin at a multiple of 4 dots, and are small anyway
+
 // The game thinks of a screen of game_w x game_h; its picture is drawn as w x h
 void gl_screen(int game_w, int game_h, int w, int h);

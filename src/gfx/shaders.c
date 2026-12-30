@@ -13,6 +13,7 @@
 // thing is then drawn with the plain shader.
 #include "shaders.h"
 #include "batch.h"
+#include "gl_vita.h"
 #include "../android/bionic.h"
 #include "../core/log.h"
 #include "../core/work.h"
@@ -48,12 +49,17 @@ static const char k_vertex[] =
     "#endif\n"
     "}\n";
 
+// A picture's colours are as dark as it is solid (it is added to what shines through). The squeezed ones have them in full, and that is made up for here:
+// fullColour is 1 for those and 0 for all others (batch.c). Without squeezed pages the shaders are what they always were
 static const char k_fragment[] =
     "#ifdef ANY_TEXTURE\n"
     "varying in float2 v_place : TEXCOORD0;\n"
     "#endif\n"
     "#ifdef TEXTURE\n"
     "uniform sampler2D diffuseTexture;\n"
+    "#ifdef SQUEEZED_PAGES\n"
+    "uniform float fullColour;\n"
+    "#endif\n"
     "#endif\n"
     "#ifdef VERTEX_COLOUR\n"
     "varying in float4 v_colour : TEXCOORD1;\n"
@@ -73,6 +79,9 @@ static const char k_fragment[] =
     "    float4 c = float4(1.0f, 1.0f, 1.0f, 1.0f);\n"
     "#ifdef TEXTURE\n"
     "    c = tex2D(diffuseTexture, v_place);\n"
+    "#ifdef SQUEEZED_PAGES\n"
+    "    c.xyz = c.xyz * (1.0f - fullColour + fullColour * c.w);\n"
+    "#endif\n"
     "#ifdef TEXTURE_IS_ALPHA\n"
     "    c.xyz = float3(1.0f, 1.0f, 1.0f);\n"
     "#endif\n"
@@ -237,6 +246,7 @@ static GLuint make(GLenum type, unsigned what, const char *text) {
     for (int i = 0; i < OPTIONS; i++)
         if (what & 1u << i) snprintf(defines + strlen(defines), sizeof defines - strlen(defines), "#define %s 1\n", k_option[i].ours);
     if (what & (TEXTURE | SECOND_TEXTURE)) snprintf(defines + strlen(defines), sizeof defines - strlen(defines), "#define ANY_TEXTURE 1\n");
+    if (gl_squeezes() && type == GL_FRAGMENT_SHADER && what & TEXTURE) snprintf(defines + strlen(defines), sizeof defines - strlen(defines), "#define SQUEEZED_PAGES 1\n");
     snprintf(label, sizeof label, "%s shader: %s", type == GL_VERTEX_SHADER ? "vertex" : "fragment", name_of(what, name, sizeof name));
 
     GLuint s = glCreateShader(type == GL_VERTEX_SHADER ? GL_CG_VERTEX_SHADER_EXT : GL_CG_FRAGMENT_SHADER_EXT);
@@ -343,6 +353,20 @@ static void get_shader(GLuint s, GLenum what, GLint *out) {
     else *out = 0;
 }
 
+// The same in the game's own text: UberShader.fsh and the six effects made from it all read the picture with this line. A text without it stays as it is
+static char *with_full_colours(const char *text) {
+    static const char *const in[2] = { "precision mediump int;", "lColour = texture2D(diffuseTexture, v_texCoord);" };
+    static const char *const more[2] = { "\nuniform mediump float fullColour;", " lColour.rgb = lColour.rgb * (1.0 - fullColour + fullColour * lColour.a);" };
+    const char *a = strstr(text, in[0]), *b = a ? strstr(a, in[1]) : NULL;
+    const size_t n = strlen(text) + strlen(more[0]) + strlen(more[1]) + 1;
+    char *to = b ? malloc(n) : NULL;
+    if (!to) return NULL;
+    a += strlen(in[0]);
+    b += strlen(in[1]);
+    snprintf(to, n, "%.*s%s%.*s%s%s", (int)(a - text), text, more[0], (int)(b - a), a, more[1], b);
+    return to;
+}
+
 // The program whose shaders come from the game's own text, and the attributes named for the program at hand
 static struct { GLuint program; unsigned what; } g_own_text, g_ours;           // g_ours: made of the shaders above
 static struct { GLuint program; int n; struct { GLuint index; char name[32]; } a[8]; } g_named;
@@ -366,7 +390,10 @@ static void attach_pair(GLuint program, const GameShader *v, const GameShader *f
     const GameShader *both[] = { v, f };
     for (int i = 0; i < 2; i++) {
         GLuint id = glCreateShader(both[i]->type);
-        glShaderSource(id, 1, (const GLchar *const *)&both[i]->text, NULL);
+        char *full = gl_squeezes() && i == 1 && f->what & TEXTURE ? with_full_colours(f->text) : NULL;
+        const GLchar *text = full ? full : both[i]->text;
+        glShaderSource(id, 1, &text, NULL);
+        free(full);
         glCompileShader(id);                                 // vitaGL waits with the work until the program is linked
         glAttachShader(program, id);
         glDeleteShader(id);                                  // when the program goes

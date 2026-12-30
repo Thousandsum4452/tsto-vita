@@ -24,6 +24,7 @@ typedef enum { SMALL_TEXT, BIG_TEXT } TextSize;
 
 bool draw_load(const char *path);                // ui.bin
 bool draw_look(const char *path);                // another file, with the pictures of a look; NULL: none any more
+void draw_card(const char *path);                // a third one, with those of a card (card.h); NULL: none any more
 void draw_unload(void);
 Sprite draw_sprite(const char *name);            // pixels is NULL when there is none
 

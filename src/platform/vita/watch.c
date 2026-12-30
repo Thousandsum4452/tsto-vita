@@ -19,6 +19,7 @@
 #include "../../audio/sound_memory.h"
 #include "../../gfx/batch.h"
 #include "../../gfx/gl_vita.h"
+#include "../../gfx/show.h"
 #include "../../server/town.h"
 #include "../../ui/overlay.h"
 #include <malloc.h>
@@ -74,7 +75,7 @@ static const char *volatile g_closing;
 // of the two that is not being shown is written, so no lock is needed there.
 static char g_notes[2][96];
 static int g_shown;
-static char g_corner[2][12];                     // the frame counter, in the same way
+static char g_corner[2][28];                     // the frame counter, in the same way
 static int g_corner_shown;
 
 void watch_frame(void) {
@@ -177,6 +178,9 @@ static void report(unsigned ms) {
          f.frames ? (double)f.game_us / 1000 / f.frames : 0.0, f.late, f.longest_us / 1000, heap_mb(), (unsigned)_newlib_heap_size_user >> 20,
          (unsigned)(vglMemFree(VGL_MEM_VRAM) >> 20), (unsigned)(vglMemFree(VGL_MEM_RAM) >> 20), (unsigned)(vglMemFree(VGL_MEM_PHYCONT) >> 20),
          (unsigned)(gl_fast_left() >> 20), (unsigned)(gl_slow_used() >> 20), p.count, p.bytes >> 20, p.most >> 20, c.opens, c.open_ms, c.reads, c.read_ms, c.read_kb >> 10);
+    const ShowCount map = show_count();
+    if (map.frames || map.direct) LOGI("show", "%u pictures of the map for %u frames of the game (%.1f and %.1f a second); %u frames were drawn as usual%s%s; %u pictures late, the longest %u ms; the game waited %u ms", map.shown, map.frames,
+                                   ms ? map.shown * 1000.0 / ms : 0.0, ms ? map.frames * 1000.0 / ms : 0.0, map.direct, map.why ? ", the last one: " : "", map.why ? map.why : "", map.late, map.longest_ms, map.waited_ms);
     const PaceCount t = pace_count();
     const BatchCount d = batch_count();
     const StillCount again = still_count();
@@ -208,7 +212,11 @@ static void show_fps(uint64_t now) {
     if (now - since < 1000) return;
     uint32_t n = __atomic_load_n(&g_all_frames, __ATOMIC_RELAXED);
     int next = !g_corner_shown;
-    snprintf(g_corner[next], sizeof g_corner[0], "%u fps", since ? (unsigned)((n - before) * 1000 / (now - since)) : 0);
+    static unsigned maps;
+    const unsigned map = show_pictures(), town = since ? (unsigned)((n - before) * 1000 / (now - since)) : 0;
+    if (show_is_on()) snprintf(g_corner[next], sizeof g_corner[0], "%u map, %u town", since ? (unsigned)((map - maps) * 1000 / (now - since)) : 0, town);
+    else snprintf(g_corner[next], sizeof g_corner[0], "%u fps", town);
+    maps = map;
     __atomic_store_n(&g_corner_shown, next, __ATOMIC_RELEASE);
     since = now;
     before = n;

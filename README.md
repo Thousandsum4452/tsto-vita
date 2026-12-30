@@ -194,7 +194,7 @@ You can use the touch screen like on a phone, or play with buttons. A line at th
 | START | Opens the menu | |
 | START + SELECT, one second | Saves and closes | |
 
-After you press square, the D-pad goes from building to building and cross picks one up. Hold L, and the D-pad presses the four buttons at the lower left: up selects an area, left opens the roads, right the inventory, and down puts everything away (the game asks first).
+After you press square, the D-pad goes from building to building and cross picks one up. Press square again, and the D-pad picks from the row of roads, pavements and water at the left. Circle goes back. Hold L, and the D-pad presses the four buttons at the lower left: up selects an area, left opens the roads, right the inventory, and down puts everything away (the game asks first).
 
 You can change every button in **START > Controls**. The first row there, **Sticks**, sets how fast each stick is and swaps the two. Does your stick drift? Give it more drift guard there, or press square on its row to switch it off.
 
@@ -202,9 +202,9 @@ You can change every button in **START > Controls**. The first row there, **Stic
 
 ### The START menu
 
-- **Cheats**: 1000 free donuts each time, and the event. Follow the calendar, choose an event yourself, or none. The game wants a town of level 15 for events.
+- **Cheats**: 1000 free donuts each time, and the event. Follow the calendar, choose an event yourself, or none. The game wants a town of level 15 for events. “Fix missions” repairs missions that could never be finished.
 - **Controls**: which button does what, the sticks, and whether you play with the D-pad or with touch.
-- **Video**: a sharper or lighter picture, five sizes for the game's buttons, a frame counter, a speed test, and your own loading pictures (under Customization). Performance mode is on from the start: in very big towns the picture goes first, and people and animations take bigger steps.
+- **Video**: a sharper or lighter picture, five sizes for the game's buttons, a steady 30 frames a second, a frame counter, a speed test, and your own loading pictures (under Customization). “Smooth map” and “Compressed pictures” are tests, and off at first. Performance mode is on from the start: in very big towns the picture goes first, and people and animations take bigger steps.
 - **Game**: music, sound effects, the question before you spend donuts, and the language. It says for each language if its files are there.
 - **Menu look**: four styles for the menus.
 
@@ -212,31 +212,44 @@ You can change every button in **START > Controls**. The first row there, **Stic
 
 ## What's new
 
-**0.5.3** (27 December 2026). Tried on a real Vita with a test build, in the biggest test town (8,700 buildings): 24 to 29 frames a second most of the time, and 18 to 20 in the fullest places. The steps for the sticks and the fix for slow starts came after that, and were checked on the PC test setup. It has everything since 0.4.8.
+### 0.5.4 (30 December 2026)
 
-Fixed:
+**The broken missions are fixed.** Some missions could never be finished, in every version until now. After this update you can finish them and play on.
 
-- The game starts faster in Italian, Spanish and other languages. It checked all files again at every start.
-- A language without its files can no longer be chosen. Before, the game couldn't connect any more. If it is set already, the game goes back to English.
-- Laying roads no longer makes the game almost stop.
-- The game's own camera works. Your photos are saved in `ux0:data/tsto-vita/photos/`.
-- “Do you want to leave the game?” and “Yes” now saves and closes.
-- The Vita can go to sleep when you leave the START menu open.
+How to fix your missions:
+
+- Open your town. When it is level 5 or higher, the game asks once if it may fix them. Choose “Fix them”.
+- It first makes a copy of your town. After that it works by itself, in all your towns.
+- Did you say no? You can still do it later, in START > Cheats > Fix missions.
+
+Which missions:
+
+- “Denouement” began before its first parts. It now starts again when it is its turn.
+- “Add friends” and “Welcome to EA!” need servers that are gone. They now count as done, and you get the usual reward.
+- “Saturday Night Fever”, “Police Tank” and “Who Needs the Kwik-E-Mart?” could get stuck at the Kwik-E-Mart. Now they go on.
+
+Based on test builds that ran on a real Vita, in the biggest test town (8,700 buildings): 30 frames a second when the map stands still, 28 on average while it moves, and 25 zoomed far out.
+
+Also fixed:
+
+- Pads, roads and pavement show at once when you have laid them. Often they stayed invisible until you opened the tool again.
+- Much shorter stops in very big towns: when you finish laying, when you put down something from Group Storage, and when you open the inventory.
+- No more bad stutter for a second or two after a mission begins or ends, and after a new level.
+- Laying roads and pads keeps up when you press fast or hold the D-pad.
+- A dirt road no longer turns into the one with wooden edges when you start the game again.
 
 New:
 
-- The speed of the sticks goes in steps of 5%: 100, 95, 90 and so on. Before it was 20%. Hold left or right to go on faster. Your old choice stays.
-- The game's options are in START > Game: music, sound effects, the question before you spend donuts, and the language.
-- Your own loading pictures: START > Video > Customization. Put PNG or JPG files in `ux0:data/tsto-vita/customization/loading-pictures/`. 960 x 544 fills the screen exactly.
-- Triangle takes a photo of the town while you move buildings.
-- The logs of the last ten starts are kept: `log.txt`, and `log-2.txt` to `log-10.txt`.
+- START > Video > Frame rate: a steady 30, or up to 60 where the Vita can do it.
+- START > Video > Smooth map (test): the map moves more smoothly in big towns. People move as often as before. It is off at first.
+- START > Video > Compressed pictures (test): the pictures of buildings take half the memory. It is off at first, and needs a restart.
+- While you move buildings, square puts the D-pad in the row of roads, pavements and water. Circle goes back.
 
 Better:
 
-- 22 MB more memory is free in the town.
-- The game's small icons look sharper.
-- The START menu opens and closes more smoothly.
-- The speed test goes to the five busiest places of your town.
+- The scratch ticket is twice as big, in the middle of the screen.
+- The speed test moves all the time. Only circle and START end it.
+- More pictures of buildings stay ready when there is free memory.
 
 Close with START > Save and close, so that nothing is lost.
 
@@ -248,6 +261,7 @@ The most asked ones. There are more on the [website](https://thousandsum4452.git
 
 - **The app doesn't start.** Check that kubridge is in `ur0:tai/config.txt`, restart the Vita and try again. Also check that `libshacccg.suprx` is in `ur0:data/`.
 - **It says "The APK has no lib/armeabi-v7a/...".** That is the wrong APK. See [Is my APK the right one?](#is-my-apk-the-right-one)
+- **A mission can't be finished.** Open START > Cheats > Fix missions and choose “Fix them”. It makes a copy of your town first. This is new in 0.5.4.
 - **It says content is missing.** Open `ux0:data/tsto-vita/missing-content.txt`. Copy the files it names into the `dlc` folder and start again. Or let TSTO Content do it: choose "Get the missing files".
 - **It says there is no content list.** `DLCIndex.zip` isn't in `dlc` itself. The Python script puts it in a second `dlc` folder inside it: move all files out of that one into the first.
 - **Is it frozen?** While the bottom line counts seconds ("Working... 40 s"), it is still busy. Give it time.

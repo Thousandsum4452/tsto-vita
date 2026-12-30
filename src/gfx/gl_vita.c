@@ -7,6 +7,7 @@
 #include "../platform/memory.h"
 #include "../platform/platform.h"
 #include "gl_vita.h"
+#include "batch.h"
 #include <zlib.h>
 #include <stdlib.h>
 #include <vitaGL.h>
@@ -175,6 +176,7 @@ static void png_part(FILE *f, const char *name, const uint8_t *data, uint32_t n)
     fwrite(four, 1, 4, f);
 }
 bool gl_save_screen(const char *path) {
+    batch_draw_directly("a photo");              // (else there is nothing on the screen yet)
     // Half the game's screen in each direction: a big town is some 180 of these, and whole they make a picture of 95 million dots,
     // which takes minutes to put together and which nothing on the Vita shows
     const int w = g_game.w / 2, h = g_game.h / 2, from_w = g_real.w, from_h = g_real.h;
@@ -302,6 +304,12 @@ static void *replaced(int w, int h, GLenum type, const void *data, uint32_t byte
     return NULL;
 }
 
+static bool g_squeezes;
+void gl_squeeze(bool on) { g_squeezes = on; }
+bool gl_squeezes(void) { return g_squeezes; }
+static uint32_t g_squeezed[PICTURES / 32];
+bool gl_is_squeezed(unsigned texture) { return texture < PICTURES && g_squeezed[texture / 32] >> texture % 32 & 1; }
+static void note_squeezed(GLint id, bool is) { if (id > 0 && id < PICTURES) g_squeezed[id / 32] = (g_squeezed[id / 32] & ~(1u << id % 32)) | (uint32_t)is << id % 32; }
 static void tex_image(GLenum target, GLint level, GLint internal, GLsizei w, GLsizei h, GLint border, GLenum format, GLenum type, const void *data) {
     if (g_closing) return;
     uint64_t begun = work_begin();
@@ -313,11 +321,15 @@ static void tex_image(GLenum target, GLint level, GLint internal, GLsizei w, GLs
         if (sharp) LOGI("gl", "the sheet of icons is drawn sharper");
     }
     void *other = data && !level && format == GL_RGBA && g_swaps_n ? replaced(w, h, type, data, bytes) : NULL;
-    glTexImage2D(target, level, internal, w, h, border, format, type, other ? other : sharp ? sharp : data);
+    const bool squeezed = g_squeezes && !data && !level && target == GL_TEXTURE_2D && w == GL_SQUEEZED_SIDE && h == GL_SQUEEZED_SIDE && type == GL_UNSIGNED_SHORT_4_4_4_4;
+    if (squeezed) {
+        bytes = (uint32_t)w * (uint32_t)h;
+        glCompressedTexImage2D(target, 0, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT, w, h, 0, (GLsizei)bytes, NULL);
+    } else glTexImage2D(target, level, internal, w, h, border, format, type, other ? other : sharp ? sharp : data);
     free(other);
     free(sharp);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &id);
-    if (!level) set_bytes(id, bytes);
+    if (!level) { set_bytes(id, bytes); note_squeezed(id, squeezed); }
     work_end(WORK_PICTURES, begun, bytes);
     LOGD("gl", "picture %d: %dx%d, format %#x/%#x, %u KB; all %u: %u KB", id, w, h, format, type, bytes >> 10, g_pictures.count, g_pictures.bytes >> 10);
 }
@@ -333,7 +345,7 @@ static void tex_sub_image(GLenum target, GLint level, GLint x, GLint y, GLsizei 
 }
 static void delete_textures(GLsizei n, const GLuint *ids) {
     if (g_closing) return;
-    for (GLsizei i = 0; i < n; i++) set_bytes((GLint)ids[i], 0);
+    for (GLsizei i = 0; i < n; i++) { set_bytes((GLint)ids[i], 0); note_squeezed((GLint)ids[i], false); }
     glDeleteTextures(n, ids);
 }
 // The last save of a big town: to send it the game reads the whole of it into memory once more. In a town that has all memory in use there is none for

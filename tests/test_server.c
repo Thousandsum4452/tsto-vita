@@ -248,6 +248,14 @@ int main(void) {
     CHECK((got = read_all(path, &n)) && strstr(got, "balance=7"));
     free(got);
     CHECK(towns_copy(first, name, sizeof name) && !strcmp(name, "Town 1 copy 2") && towns_delete(name));
+    // A copy for tests is played from then on, and the town itself isn't touched
+    char played[48];
+    snprintf(played, sizeof played, "%s", towns_chosen());
+    towns_choose(first);
+    CHECK(!towns_is_test() && towns_make_test() && towns_is_test() && !strcmp(towns_chosen(), "Town 1 test") && !strcmp(settings_get("town-in-game", ""), "Town 1 test"));
+    towns_choose(first);
+    CHECK(!towns_is_test() && towns_make_test() && !strcmp(towns_chosen(), "Town 1 test 2") && towns_is_test() && towns_delete("Town 1 test") && towns_delete("Town 1 test 2"));
+    towns_choose(played);
     // a town from another player is sent with this player's number, and is otherwise the same
     towns_file(path, sizeof path, "town.pb");
     static const unsigned char other[] = { 0x0a, 0x03, '4', '5', '6', 0x1a, 0x02, 0x18, 0x09 };

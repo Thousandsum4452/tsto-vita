@@ -13,6 +13,7 @@
 #include <psp2/io/devctl.h>
 #include <psp2/io/fcntl.h>
 #include <psp2/io/stat.h>
+#include <psp2/display.h>
 #include <psp2/kernel/processmgr.h>
 #include <psp2/kernel/rng.h>
 #include <psp2/kernel/sysmem.h>
@@ -95,6 +96,7 @@ int32_t plat_utc_offset_s(void) {
     return cached;
 }
 
+void plat_wait_for_screen(void) { sceDisplayWaitVblankStart(); }
 void plat_thread_is(ThreadKind kind) {
     // A smaller number is more urgent. What isn't here has the usual 160: the sound, which comes before the game's own threads
     static const int urgent[] = { [THREAD_DRAWS] = 140, [THREAD_HAND] = 150, [THREAD_OF_THE_GAME] = 165, [THREAD_HELPS] = 170 };
