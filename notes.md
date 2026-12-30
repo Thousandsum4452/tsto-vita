@@ -1,26 +1,24 @@
-**Make a backup of your towns first.** The [README](https://github.com/Thousandsum4452/tsto-vita#make-a-backup-first) shows how.
+**Make a backup of your towns before you install this.** Copy the folder `ux0:data/tsto-vita/towns` somewhere safe. How to install: [the guide](https://thousandsum4452.github.io/tsto-vita/#install).
 
-Some missions still couldn’t be finished in 0.5.4. This version finds more of them and puts them right.
+Download `tsto-vita.vpk` below. Nothing of the game is in the app: you bring your own files.
+
+Missions no longer get stuck without telling you why. Tried on a real Vita.
 
 Fixed:
 
-- “Do it” in “Denouement” works. The window could show a part that wasn’t running, so the button did nothing and nobody had the job. Now you see the part that runs.
-- “Fix missions” looks at every mission that runs in your town. Before, it only knew ten. A mission that began too early and can’t be done now goes back, and starts again when it is its turn.
-- Is a mission fine, but does it have to wait? Then “Fix missions” says why, for example because somebody isn’t in your town yet.
+- A mission can stop because you put a house in the inventory: the people who live there go with it. “Fix missions” now says who the mission waits for. Press “Do it” in that mission and it shows you the house. Put it back in your town, and the mission goes on.
+- “Fix them” leaves such a mission alone now. Before, it would have started that mission again from the beginning.
+- What you choose in the START menu is kept, also when the memory card is busy while a town loads.
 
 New:
 
-- A new picture for the app’s bubble and its page: a donut with a bite out of it, like a cartoon from the 90s.
-- The log lists every mission that runs, and why one can’t be done. So with a mission that is stuck, send the log.
-- The website is new. It is a comic book by day, and an old television when your phone or PC is in dark mode.
+- After a crash, the log says so, and which crash report to send with it.
 
 How to fix a mission:
 
 - Open START > Cheats > Fix missions and choose “Fix them”. It makes a copy of your town first.
-- Did you go on with “Denouement” from part 3 or 4? Then you don’t get the prizes of the parts before it.
-
-Do you still see the old bubble after the update? Copy your `towns` folder first, delete the bubble (not the folder `ux0:data/tsto-vita`) and install the `.vpk` again.
-
-How to install: [the guide](https://thousandsum4452.github.io/tsto-vita/#install). Nothing of the game is in the app: you bring your own files.
+- Does a mission still not go on? Read what the window says. If that doesn't help, send the log.
 
 Found a bug? [Tell us](https://github.com/Thousandsum4452/tsto-vita/issues/new/choose), with the log if you can.
+
+All changes are in the [changelog](https://github.com/Thousandsum4452/tsto-vita/blob/main/CHANGELOG.md).
