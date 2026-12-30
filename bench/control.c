@@ -167,6 +167,13 @@ static bool next_line(const char *path) {
     else if (!strncmp(line, "signs", 5)) quests_signs();
     else if (!strncmp(line, "playall ", 8)) { char out[200]; if (sscanf(line + 8, "%199s %199s", word, out) == 2) quests_play(word, out); }
     else if (sscanf(line, "quests %199s", word) == 1) quests_list(word);
+    else if (sscanf(line, "queststate %199s %d %d", word, &ms, &x) == 3) quest_force(word, ms, x);
+    else if (!strncmp(line, "fix", 3)) {                                        // what the card of "Fix missions" does
+        char text[80];
+        const int stuck = missions_stuck(), fixed = missions_fix(), waiting = missions_waiting(text, sizeof text);
+        LOGI("bench", "stuck %d, fixed %d, then stuck %d, waiting %d: %s", stuck, fixed, missions_stuck(), waiting, text);
+    }
+    else if (sscanf(line, "doable %199s", word) == 1) quests_doable(word);
     else if (sscanf(line, "quest %199s", word) == 1) quest_show(word);
     else if (sscanf(line, "mission %d %199s", &ms, word) == 2) {
         int who, which, part;

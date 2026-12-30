@@ -1,0 +1,38 @@
+/* The night: an evening in front of an old television. What it doesn't say is as by day (style.css) */
+:root{
+ --ink:#150c1e;--paper:#2c1e54;--panel:#40296f;--text:#fbeed6;--link:#ffd36e;--line:#fbeed63d;
+ --lemon:#f6cf47;--icing:#ee7fb0;--print:#150c1e;--code:#4a3380;--grass:#4b2f6d;
+ --donut:url(pictures/site/donut-night.webp);--title:url(pictures/site/title-night.webp);--cloud:url(pictures/site/cloud-night.webp);--town:url(pictures/site/town-night.webp);
+ color-scheme:dark}
+body{background:linear-gradient(#5c3a78,#3a2662 34rem,var(--paper) 80rem)}
+body::after{content:"";position:fixed;inset:0;z-index:8;pointer-events:none;background:url(pictures/site/grain.png);opacity:.55}
+nav{background:#1f1340;border-bottom-color:var(--ink)}
+.switch{background:var(--panel)}
+.by-day{display:none}.by-night{display:inline}svg.by-night{display:block}
+
+/* a picture tube: round at the corners, darker towards the edge */
+.notice,.lead,.steps li,pre,table,img,.button,.switch{border:4px solid var(--ink);border-image:none;border-radius:26px/22px}
+.notice,.lead,.steps li,pre{background-image:radial-gradient(120% 130% at 45% 35%,#5b3c8c66,transparent 55%),radial-gradient(100% 100% at 50% 50%,transparent 60%,#150c1e59)}
+.notice,.steps li,pre,table{box-shadow:0 6px 0 var(--ink)}
+.switch{border-radius:99px;border-width:3px}
+.hero{background:repeating-linear-gradient(#150c1e14 0 2px,transparent 2px 5px),linear-gradient(#4a3a86,#b8629c 56%,#eba06f)}
+.lead{background-color:#38245ff2;box-shadow:0 7px 0 var(--ink)}
+.button{border-radius:99px;box-shadow:0 5px 0 var(--ink)}
+.button:hover{background:#ffe27a}
+.button:active{transform:translateY(5px)}
+.quiet{background:var(--panel);color:var(--text)}.quiet:hover{background:#573a90}
+
+/* the colours of the letters lie a little beside each other, as on a tube */
+h2,.notice h2{background:none;border:0;border-image:none;padding:0;color:var(--lemon);transform:none;font-size:2rem;font-weight:700;text-shadow:-1.5px 0 #ff4f7bb0,1.5px 0 #4fc3ffb0,0 4px 0 var(--ink)}
+.notice h2{margin:0;color:var(--icing)}
+h3,h4{text-shadow:-1px 0 #ff4f7b90,1px 0 #4fc3ff90}
+.steps li{overflow:hidden}
+.steps li>div>strong{background:#24164a;border-bottom-color:var(--ink);color:var(--text);padding:.6rem 4rem .6rem 1.2rem}
+.steps li::before{left:auto;right:1rem;top:.42rem;min-width:0;height:auto;border:0;background:none;color:#a8f08a;transform:none;text-shadow:0 0 9px #7be05a80;line-height:1.5}
+.steps p{margin:.9rem 1.2rem 1.1rem}
+.steps div>p:first-child{margin:1rem 3.6rem 1.1rem 1.2rem}
+img{border:12px solid #7a4622;border-radius:28px;box-shadow:0 0 0 4px var(--ink),0 10px 0 4px var(--ink)}
+figcaption{margin-top:1.4rem}
+table{overflow:hidden}
+@media (max-width:52rem){.notice h2{margin-left:0}}
+.steps code,.lead code,.notice code,table code,pre code{background:#291a50}

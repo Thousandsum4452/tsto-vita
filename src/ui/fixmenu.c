@@ -16,7 +16,7 @@ static UiView g_view;
 static UiCard g_card;
 static bool g_asked, g_done;
 static GameIcon g_who;                           // from the user's own game: somebody with a hard hat and a hammer
-static char g_count[64], g_kept[64], g_big[64];
+static char g_count[64], g_kept[64], g_big[64], g_waits[80];
 
 static void say(int i, const char *text) { snprintf(g_view.row[i].text, sizeof g_view.row[i].text, "%s", text); }
 static void ask(void) {
@@ -28,7 +28,7 @@ static void ask(void) {
         .line = { "Missions that began too early start again, in their turn.", "Missions that need friends or a login online count as done.",
                   "Nothing else changes, and a copy of your town is kept." },
         .count = g_count,
-        .foot = g_asked ? "You can also do it later: " UI_START " > Cheats > Fix missions." : missions_fix_choice() == FIX_ON ? "It is on: new ones are fixed by themselves." : "From then on, new ones are fixed by themselves." };
+        .foot = g_asked ? "You can also do it later: " UI_START " > Cheats > Fix missions." : missions_fix_choice() == FIX_ON ? "It is on: most new ones are fixed by themselves." : "From then on, most new ones are fixed by themselves." };
     snprintf(g_count, sizeof g_count, n ? n == 1 ? "1 stuck mission in this town" : "%d stuck missions in this town" : "None is stuck in this town now", n);
     memset(&g_view, 0, sizeof g_view);
     g_view.card = &g_card;
@@ -49,8 +49,9 @@ static void tell(int fixed, bool full) {
         snprintf(g_big, sizeof g_big, fixed == 1 ? "1 mission was put right." : "%d missions were put right.", fixed);
         g_card.big[0] = fixed ? g_big : "Nothing was stuck here.";
         g_card.big[1] = "Have fun playing on!";
-        g_card.line[0] = "From now on this is done by itself, in all your towns.";
+        g_card.line[0] = "Most are fixed by themselves now. Still one? Come back here.";
         g_card.line[1] = *g_kept ? g_kept : NULL;
+        if (missions_waiting(g_waits, sizeof g_waits)) g_card.line[*g_kept ? 2 : 1] = g_waits;
     }
     g_view.n = 1;
     g_view.at = 0;

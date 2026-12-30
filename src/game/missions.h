@@ -48,6 +48,8 @@ typedef enum { FIX_NOT_ASKED = -1, FIX_OFF, FIX_ON } FixChoice;
 FixChoice missions_fix_choice(void);
 void missions_fix_choose(FixChoice c);           // ON: from then on they are looked for by themselves as well
 int missions_stuck(void);                        // how many there are in this town now
+bool missions_why(const char *name, char *why, size_t n);          // what stops this one now, as it runs; false: nothing
+int missions_waiting(char *out, size_t size);     // those that run and are all right, but wait for somebody or something: how many; out: a line about the first
 int missions_fix(void);                          // puts them right; how many it were
 
 void missions_new_frame(void);                   // says in the log how the ones that were started get on

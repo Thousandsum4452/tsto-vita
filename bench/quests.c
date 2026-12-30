@@ -60,7 +60,14 @@ void quest_show(const char *name) {
         char s[80];
         snprintf(s, sizeof s, "task %s state %d:", class_of(l->it), ((uint8_t *)l->it)[114]);
         words(s, l->it, 1, 60);
+        if (!strcmp(class_of(l->it), "20CompleteJobObjective")) for (uint32_t **j = ((uint32_t ***)l->it)[30]; j != ((uint32_t ***)l->it)[31]; j++) words("  its job", *j, 0, 80);
     }
+}
+
+void quest_force(const char *word, int state, int talks) {
+    const uintptr_t b = scorpio_base();
+    char *q = ((char *(*)(void *, uint32_t))(b + 0xeddbf0u))(*(char **)(b + QUESTS), ((uint32_t (*)(const char *, int))(b + 0x12daea4u))(word, (int)strlen(word)));
+    if (q) { q[22] = (char)state; q[201] = (char)talks; }
 }
 
 // The tasks of a mission that is under way: class, state, marks
@@ -214,4 +221,26 @@ bool quests_plays(void) {                        // one frame; false: nothing is
         }
     if (++g_still > 500) { fprintf(g_out, "STOPS window %d state %d script %d%s\n", window, q[22], (uint8_t)q[201], tasks_of(q)); fflush(g_out); g_id = 0; }
     return true;
+}
+
+// "doable OUT": every mission that is loaded, as if it ran: which of its tasks couldn't be done in this town, and why
+#include "../src/game/missions.h"
+void quests_doable(const char *path) {
+    const uintptr_t b = scorpio_base();
+    char *m = *(char **)(b + QUESTS);
+    FILE *f = fopen(path, "w");
+    int n = 0, bad = 0;
+    if (!f) return;
+    for (Node *t = *(Node **)(m + 96), *end = (Node *)(void *)(m + 92); t != end; t = ((Node *(*)(Node *))(b + 0x13688a0u))(t)) {
+        char *q = t->it, why[96];
+        if (*(uintptr_t *)q != b + 0x19e6cd4u || (AT(q, uint32_t, 196) & 1)) continue;
+        const char state = q[22];
+        const char *name = text_of(AT(q, uint32_t, 176));
+        q[22] = 3;
+        if (missions_why(name, why, sizeof why)) { fprintf(f, "%s|%d|%s\n", name, AT(q, int, 12), why); bad++; }
+        q[22] = state;
+        n++;
+    }
+    fclose(f);
+    LOGI("quest", "%d missions looked at, %d have a task that couldn't be done here", n, bad);
 }

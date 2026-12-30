@@ -23,7 +23,8 @@
 #include <string.h>
 
 #define MANAGER 0x1a462e0u                       // all missions
-#define DATA 0x1a455b8u                          // at 68: all people there are, at 124: the town
+#define DATA 0x1a455b8u                          // at 68: all people there are
+#define TOWN 0xf096fcu                           // Town *(void)
 #define QUEST_KIND 0x19e6cd4u                    // a mission's table of functions
 #define COUNT_SIGNS 0x119a3c0u                   // int (signs, who, set of kinds): how many pictures are over a building or somebody that are none of these kinds
 #define IS_OVER 0x1194b88u                       // bool (whom a sign belongs to, who)
@@ -38,6 +39,7 @@
 #define TASK_LOOKS 0xd27890u                     // void (task): is it done now?
 #define QUEST_LOOKS 0x102e56cu                   // bool (quest, task or NULL): goes on when all are done
 #define MAY_BEGIN 0x102aec8u                     // bool (quest, whatever it needs): begins it if it may
+#define PAGE 0xd24994u                           // Quest *(pages): the part that a window with several shows
 #define NUMBER_OF_NAME 0x12daea4u                // uint32_t (name, length)
 #define FREE 0x198cbf0u
 #define NAME 0x12dae48u                          // const char *(&number)
@@ -73,13 +75,16 @@ typedef struct { uint32_t a[10], who; uint32_t b, kind; } Beginning;         // 
 typedef struct { const uintptr_t *functions; uint32_t a[3]; uint8_t negated; } Need;
 struct Task { const uintptr_t *functions; uint32_t a[15]; Quest *of; uint32_t b[11]; uint8_t c[2], state, d; uint32_t flags; Objects jobs; uint32_t e; Object *person; };         // (the last three: when it wants a job done)
 typedef struct { const uintptr_t *functions; uint32_t a[8]; uint32_t number; } Person;
+typedef struct { const uintptr_t *functions; uint32_t a; Objects parts, needs; } Job;
+typedef struct { uint32_t a[2], name; } Page;                                // a: when it is this one's turn
+typedef struct { Page **first, **last; } Pages;                              // the parts that a window shows, one after the other
 typedef struct TreeNode { struct TreeNode *right, *left, *up; uint32_t color; Quest *it; } TreeNode;
 typedef struct { uint32_t a[22], less; TreeNode *last, *first, *root; uint32_t color, size; } Manager;
 #if __SIZEOF_POINTER__ == 4
 _Static_assert(offsetof(Quest, state) == 22 && offsetof(Quest, unread) == 52 && offsetof(Quest, tasks.first) == 56 && offsetof(Quest, are_read) == 73 && offsetof(Quest, needs) == 76 &&
                offsetof(Quest, begins) == 88 && offsetof(Quest, talk) == 108 && offsetof(Quest, parent) == 156 && offsetof(Talk, who) == 40 && offsetof(Talk, kind) == 48 && offsetof(Quest, icon) == 168 && offsetof(Quest, name) == 176 && offsetof(Quest, flags) == 196 && offsetof(Quest, talks) == 201, "the game's layout");
 _Static_assert(offsetof(Beginning, who) == 40 && offsetof(Beginning, kind) == 48 && offsetof(Need, negated) == 16 && offsetof(Task, of) == 64 && offsetof(Task, state) == 114 &&
-               offsetof(Task, flags) == 116 && offsetof(Task, jobs) == 120 && offsetof(Task, person) == 136 && offsetof(Person, number) == 36 && offsetof(Manager, first) == 96 && offsetof(Manager, size) == 108, "the game's layout");
+               offsetof(Task, flags) == 116 && offsetof(Task, jobs) == 120 && offsetof(Task, person) == 136 && offsetof(Person, number) == 36 && offsetof(Job, needs) == 20 && offsetof(Page, name) == 8 && offsetof(Manager, first) == 96 && offsetof(Manager, size) == 108, "the game's layout");
 #endif
 enum { DELETED = 1, NOT_YET = 1, CAN_BEGIN = 2, RUNS = 3, COMPLETED = 5 };         // a mission's states (DELETED: a mark). After RUNS come 4 and those from 6 on: "Goal complete!" waits for a tap
 enum { TASK_RUNS = 1, TASK_ENDS = 4, TASK_DONE = 5, BOUGHT = 0x800, DONE_ANYWAY = 0x1800, LEFT_OUT = 0x8000 };        // a task's states and marks
@@ -154,8 +159,8 @@ static Person *person_of(uint32_t who) {
     return who && data ? CALL(FIND_PERSON, Person *(*)(void *, const uint32_t *))(*(void **)(data + 68), &who) : NULL;
 }
 static bool in_town(const Person *p) {
-    char *data = *(char **)(g_base + DATA);
-    return data && CALL(IN_TOWN, void *(*)(void *, uint32_t))(*(void **)(data + 124), p->number) != NULL;
+    void *town = CALL(TOWN, void *(*)(void))();
+    return town && CALL(IN_TOWN, void *(*)(void *, uint32_t))(town, p->number) != NULL;
 }
 static void person_title(uint32_t who, char *out, size_t n) {
     Person *p = person_of(who);
@@ -381,6 +386,34 @@ static const char *who_is_missing(const Task *t) {
     return p && !in_town(p) ? ((const char *(*)(const Person *))p->functions[PERSON_TITLE])(p) : NULL;
 }
 
+// Why a task can't be done now, though its mission runs; false: it can be. (A building that isn't there is no reason: the player can put it there)
+static bool is_blocked(const Task *t, char *why, size_t n) {
+    if (!is_a(t, "20CompleteJobObjective")) return false;
+    const char *who = who_is_missing(t);
+    if (who) { snprintf(why, n, "%s isn't in this town", who); return true; }
+    if (is_any(t)) return false;
+    char first[64] = "";
+    for (Object **k = t->jobs.first; k != t->jobs.last; k++) {
+        const Job *j = (const Job *)(const void *)*k;
+        Object **need = j->needs.first;
+        while (need != j->needs.last && met(*need)) need++;
+        if (need == j->needs.last) return false;
+        if (!*first) need_text(*need, first, sizeof first);
+    }
+    snprintf(why, n, "first it needs: %s", first);
+    return true;
+}
+static bool needs_are_met(const Quest *q) {
+    for (Object **k = q->needs.first; k != q->needs.last; k++) if (!met(*k)) return false;
+    return true;
+}
+// For the mission with this name (its state is as it is): what stops it. false: nothing
+bool missions_why(const char *name, char *why, size_t n) {
+    Quest *q = quest_named(CALL(NUMBER_OF_NAME, uint32_t (*)(const char *, size_t))(name, strlen(name)));
+    if (q) EACH_TASK(l, q) if (!is_done(l->it) && is_blocked(l->it, why, n)) return true;
+    return false;
+}
+
 enum { WATCHED = 16 };
 static struct { uint32_t name; uint8_t state, talks; uint32_t done; uint64_t since; bool told, at_once; } g_watched[WATCHED];             // those started here; done: a bit for each task
 static int g_watch_next;
@@ -486,7 +519,7 @@ bool missions_where(const char *name, int *person, int *mission, int *part) {
 }
 
 // ---- missions that can never be finished ------------------------------------------------------------------------------------------------------
-// They are put right when the player wants that ("mission-fix" in the settings; the question is in ui/fixmenu.c). Three kinds, found by going through all 13,556 missions
+// They are put right when the player wants that ("mission-fix" in the settings; the question is in ui/fixmenu.c). Four kinds; the first three were found by going through all 13,556 missions
 // of the scripts, what runs in four real towns, and playing all 8,126 that are loaded one after the other:
 //  - TOO EARLY. For the game a mission that it hasn't loaded is one that is done: done ones are let go in the end. But neither does it load the hidden helpers of an event
 //    that is over. The last part of "The End" waits for such a helper only, which waits for the part before it. So when that event wasn't on, the part began by itself in
@@ -495,6 +528,8 @@ bool missions_where(const char *name, int *person, int *mission, int *part) {
 //  - TICKET. "Build a Kwik-E-Mart": when it has been there for long, the task is over once nothing is to be collected there. The game asks whether a picture is over the
 //    building, but for a list of those that are always there. It forgets the scratch ticket (kind 30). So as long as there was a ticket to buy, the prize was
 //    given and the mission was never done, and the part after it didn't come. With the fix the ticket doesn't count.
+//  - LOST. It runs though what it needs isn't there, and a task can't be done: somebody isn't in this town, or the game doesn't offer the job. So it is put back, and begins again
+//    when its time has come. A part begun out of its turn ends up here. Looked for among all that run, but only when the player asks: a mission put back begins anew.
 // (One that has all its tasks done and still runs isn't stuck: it waits in the game's queue until the talks before it are over. Looking again from here would only disturb that.)
 static const struct { const char *name, *before; } g_orders[] = { { "Denouement_5", "Denouement_4" } };
 static const char *const g_alones[] = { "FriendsWithBenefits01", "FriendsWithBenefits02", "FriendsWithBenefits03", "FriendsWithBenefits04", "FriendsWithBenefits05", "WelcomeToOrigin" };
@@ -558,12 +593,58 @@ static Task *ticket_task(int i) {                // the task that is over but fo
     return NULL;
 }
 
+static bool is_lost(Quest *q, char *why, size_t n) {
+    if (q->state != RUNS || q->talks || !q->icon.name || needs_are_met(q)) return false;
+    EACH_TASK(l, q) if (!is_done(l->it) && is_blocked(l->it, why, n)) return true;
+    return false;
+}
+// All that run, for the log: what a player sends when a mission gives him trouble
+static void tell_all(void) {
+    Quest *q;
+    int n = 0;
+    EACH_MISSION(q) {
+        if (!runs(q) || !q->icon.name) continue;
+        char why[96] = "";
+        bool blocked = false;
+        n++;
+        LOGI("mission", "runs: %s (%s), state %d%s, %s", name_of(q->name), title_of(q), q->state, q->talks ? ", talks" : "", needs_are_met(q) ? "with all it needs" : "though not all it needs is there");
+        EACH_TASK(l, q) {
+            if (is_done(l->it)) continue;
+            char text[64];
+            task_text(l->it, text, sizeof text);
+            blocked = is_blocked(l->it, why, sizeof why);
+            LOGI("mission", "  to do: %s%s%s", text, blocked ? ": NOT POSSIBLE, " : "", blocked ? why : "");
+        }
+    }
+    LOGI("mission", "%d missions run", n);
+}
+
+// Those that are all right but can't go on now: one of them in a line for the player, how many in all
+int missions_waiting(char *out, size_t size) {
+    int n = 0;
+    *out = 0;
+    if (!g_base || game_stage() != GAME_IN_TOWN || !manager()) return 0;
+    Quest *q;
+    EACH_MISSION(q) {
+        if (q->state != RUNS || q->talks || !q->icon.name || !needs_are_met(q)) continue;
+        char why[40];
+        EACH_TASK(l, q) if (!is_done(l->it) && is_blocked(l->it, why, sizeof why)) {
+            if (!n++) snprintf(out, size, "\"%.28s\" waits: %s.", title_of(q), why);
+            break;
+        }
+    }
+    return n;
+}
+
 int missions_stuck(void) {
     int n = 0;
     if (!g_base || game_stage() != GAME_IN_TOWN || !manager()) return 0;
     for (int i = 0; i < ORDERS; i++) n += early_one(i) != NULL;
     for (int i = 0; i < ALONES; i++) n += alone_one(i) != NULL;
     for (int i = 0; i < TICKETS; i++) n += ticket_task(i) != NULL;
+    Quest *q;
+    char why[96];
+    EACH_MISSION(q) n += is_lost(q, why, sizeof why);
     return n;
 }
 
@@ -603,11 +684,34 @@ static int end_tickets(void) {
     }
     return n;
 }
+static int put_back_lost(void) {
+    Quest *found[32], *q;
+    char why[96];
+    int n = 0;
+    EACH_MISSION(q) if (n < 32 && is_lost(q, why, sizeof why)) { LOGI("mission", "%s is put back: %s", name_of(q->name), why); found[n++] = q; }
+    for (int i = 0; i < n; i++) CALL(RESET, void (*)(Quest *, int))(found[i], 1);                    // (not while going through them)
+    return n;
+}
 int missions_fix(void) {
     if (!g_base || game_stage() != GAME_IN_TOWN || !manager()) return 0;
-    const int early = put_in_order(), alone = finish_alone(), tickets = end_tickets();
-    LOGI("mission", "put right: %d had begun too early, %d needed EA's servers, %d waited for a scratch ticket", early, alone, tickets);
-    return early + alone + tickets;
+    tell_all();
+    const int early = put_in_order(), alone = finish_alone(), tickets = end_tickets(), lost = put_back_lost();
+    LOGI("mission", "put right: %d had begun too early, %d needed EA's servers, %d waited for a scratch ticket, %d couldn't be done", early, alone, tickets, lost);
+    return early + alone + tickets + lost;
+}
+
+// ---- the window of a story in parts ------------------------------------------------------------------------------------------------------------
+// It is one mission that shows another: "part 1, as long as part 2 hasn't begun", and so on. When a later part runs without those before it, that is a part that doesn't run: its
+// "Do it" did nothing, and nobody had the job. Then the one that runs is shown.
+static Quest *(*g_page)(const Pages *pages);
+static Quest *page(const Pages *pages) {
+    Quest *shown = g_page(pages);
+    if (!shown || runs(shown) || shown->state == COMPLETED || shown->times || shown->talks) return shown;
+    for (Page **p = pages->first; p != pages->last; p++) {
+        Quest *q = *p ? quest_named((*p)->name) : NULL;
+        if (q && runs(q)) return q;
+    }
+    return shown;
 }
 
 // ---- how they get on --------------------------------------------------------------------------------------------------------------------
@@ -642,11 +746,13 @@ static void watch_one(int k) {
 void missions_new_frame(void) {
     static uint64_t next, opened, look;
     static int turn;
+    static bool told;
     const uint64_t now = plat_ms();
     if (!g_base || now < next) return;
     next = now + 250;
     if (game_stage() != GAME_IN_TOWN || !manager()) { opened = 0; return; }
-    if (!opened) opened = now;
+    if (!opened) { opened = now; told = false; }
+    if (!told && now - opened > 4000) { told = true; tell_all(); }
     // Once a town is open, and what begins later: every other second the few that are known by name are looked for
     if (now - opened > 4000 && now >= look && missions_fix_choice() == FIX_ON) { look = now + 2000; put_in_order(); finish_alone(); end_tickets(); }
     for (int i = 0; i < WATCHED; i++) { turn = (turn + 1) % WATCHED; if (g_watched[turn].name) { watch_one(turn); break; } }
@@ -654,7 +760,7 @@ void missions_new_frame(void) {
 
 void missions_apply(const SoModule *m) {
     static const struct { uint32_t at, code[2]; } places[] = {
-        { TITLE, { 0xe92d4830u, 0xe28db008u } }, { READ_TASKS, { 0xe92d48f0u, 0xe28db010u } }, { RESET, { 0xe92d4bf0u, 0xe28db018u } }, { BEGIN, { 0xe92d48f0u, 0xe28db010u } }, { TASK_LOOKS, { 0xe92d4830u, 0xe28db008u } },
+        { TITLE, { 0xe92d4830u, 0xe28db008u } }, { PAGE, { 0xe92d48f0u, 0xe28db010u } }, { TOWN, { 0xe59f000cu, 0xe08f0000u } }, { READ_TASKS, { 0xe92d48f0u, 0xe28db010u } }, { RESET, { 0xe92d4bf0u, 0xe28db018u } }, { BEGIN, { 0xe92d48f0u, 0xe28db010u } }, { TASK_LOOKS, { 0xe92d4830u, 0xe28db008u } },
         { TASK_TEXT, { 0xe92d48f0u, 0xe28db010u } }, { COUNT_SIGNS, { 0xe92d4ff0u, 0xe28db01cu } }, { QUEST_LOOKS, { 0xe92d48f0u, 0xe28db010u } }, { FIND_PERSON, { 0xe92d4ff0u, 0xe28db01cu } }, { IN_TOWN, { 0xe5b03150u, 0xea000000u } }, { NAME, { 0xe92d4c10u, 0xe28db008u } }, { MAY_BEGIN, { 0xe92d4bf0u, 0xe28db018u } } };
     if (!m) return;
     for (size_t i = 0; i < sizeof places / sizeof *places; i++)
@@ -667,5 +773,6 @@ void missions_apply(const SoModule *m) {
     for (int i = 0; i < ALONES; i++) g_alone[i] = CALL(NUMBER_OF_NAME, uint32_t (*)(const char *, size_t))(g_alones[i], strlen(g_alones[i]));
     for (int i = 0; i < TICKETS; i++) g_ticket[i] = CALL(NUMBER_OF_NAME, uint32_t (*)(const char *, size_t))(g_tickets[i], strlen(g_tickets[i]));
     g_count_signs = (int (*)(Signs *, const void *, const void *))so_hook_keep(g_base + COUNT_SIGNS, (void *)count_signs);
+    g_page = (Quest *(*)(const Pages *))so_hook_keep(g_base + PAGE, (void *)page);
     g_may_begin = (int (*)(Quest *, int))so_hook_keep(g_base + MAY_BEGIN, (void *)may_begin);
 }

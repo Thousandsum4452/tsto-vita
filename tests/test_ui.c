@@ -94,6 +94,8 @@ static int g_stuck, g_fixes;
 FixChoice missions_fix_choice(void) { return (FixChoice)settings_number("mission-fix", FIX_NOT_ASKED); }
 void missions_fix_choose(FixChoice c) { settings_set_number("mission-fix", c); }
 int missions_stuck(void) { return g_stuck; }
+static const char *g_waits_for = "";
+int missions_waiting(char *out, size_t size) { snprintf(out, size, "%s", g_waits_for); return *g_waits_for != 0; }
 int missions_fix(void) { const int n = g_stuck; g_stuck = 0; g_fixes++; return n; }
 GameStage game_stage(void) { return GAME_IN_TOWN; }
 static const UiView *pause_now(void) { return pause_view(""); }
@@ -477,6 +479,15 @@ static void test_fix(void) {
     // Nothing is stuck: no copy
     CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && strstr(CARD()->count, "None") && pause_do(UI_IN_YES) == PAUSE_STAYS && strstr(CARD()->big[0], "Nothing") && !CARD()->line[1] && !there("Town 1 before fix 2"));
     CHECK(pause_do(UI_IN_BACK) == PAUSE_STAYS && !CARD());
+    // Those that only wait for somebody are named, under the copy's name if there is one
+    g_waits_for = "\"Thrillhouse Pt. 2\" waits: Milhouse isn't in this town.";
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_STAYS && !strcmp(CARD()->line[1], g_waits_for) && !CARD()->line[2] && draw(pause_now(), 0));
+    keep(90, 1);
+    CHECK(pause_do(UI_IN_BACK) == PAUSE_STAYS);
+    g_stuck = 1;
+    CHECK(pause_do(UI_IN_YES) == PAUSE_STAYS && pause_do(UI_IN_YES) == PAUSE_STAYS && strstr(CARD()->line[1], "before fix") && !strcmp(CARD()->line[2], g_waits_for) && draw(pause_now(), 0));
+    CHECK(pause_do(UI_IN_BACK) == PAUSE_STAYS);
+    g_waits_for = "";
     // The one at the left comes out of the game; without him the app's own helper stands there. Read once for each time it opens, and let go again
     for (int i = 0; i < 2; i++) {
         g_no_picture = i;
@@ -666,9 +677,9 @@ int main(void) {
     test_before();
     test_overlay();
     test_slide();
-    draw_unload();
     test_fix();
     test_missions();
+    draw_unload();
     printf("ui tests: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail ? 1 : 0;
 }
